@@ -85,3 +85,22 @@ describe('marks the new toolbar buttons toggle', () => {
     expect(editorToCarve(editor)).toContain('\n***');
   });
 });
+
+describe('tooltip syntax', () => {
+  // A bare `_u_`, `~s~` or `=m=` is text in 0.2 (U-065 to U-067); the tooltip names what the mark writes.
+  it.each([
+    ['underline', 'underline'],
+    ['strike', 'strike'],
+    ['highlight', 'highlight'],
+    ['superscript', 'superscript'],
+    ['subscript', 'subscript'],
+    ['insert', 'carveInsert'],
+    ['delete', 'carveDelete'],
+  ])('%s names the spelling its mark writes', (action, mark) => {
+    const title = toolbar.querySelector<HTMLButtonElement>(`button[data-action="${action}"]`)!.title;
+    const syntax = /\((.+), (?:Ctrl|Alt|Shift)/.exec(title)![1];
+    setCarveDocument(editor, carveToEditorDocument('a text b'));
+    editor.chain().setTextSelection({ from: 3, to: 7 }).toggleMark(mark).run();
+    expect(editorToCarve(editor), title).toBe(`a ${syntax} b\n`);
+  });
+});
