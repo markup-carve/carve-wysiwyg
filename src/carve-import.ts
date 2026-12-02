@@ -3,7 +3,7 @@
  * Carve 0.2 engine. Keeping this seam in one module makes the app exercise the
  * same public API that downstream editors consume.
  */
-import { parse, renderWithDocumentTransforms, tabsExtensions, tabsRenderer, type DocumentNode } from '@markup-carve/carve';
+import { parse, renderWithDocumentTransforms, stringOffsetOfByte, tabsExtensions, tabsRenderer, type DocumentNode } from '@markup-carve/carve';
 import { citations, codeGroup, details, presets, spoiler, withExtensions } from '@markup-carve/carve/extensions';
 
 const BUNDLE = withExtensions(citations(), codeGroup(), details(), spoiler(), presets(), {
@@ -15,23 +15,11 @@ export { carveToEditorDocument } from './editor';
 
 export const DIAGRAM_LANGUAGES = new Set(['mermaid', 'graphviz', 'dot', 'd2', 'plantuml', 'wavedrom', 'abc', 'vega-lite', 'chart']);
 
-/** UTF-16 index of a UTF-8 byte offset into `source` (0.2 positions count bytes, C2-A-027). */
-function utf16Index(source: string, byteOffset: number): number {
-  let bytes = 0;
-  for (let index = 0; index < source.length;) {
-    if (bytes >= byteOffset) return index;
-    const code = source.codePointAt(index) as number;
-    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
-    index += code > 0xffff ? 2 : 1;
-  }
-  return source.length;
-}
-
 /** The front matter of `source`, with its line break, and the body after it, as the engine reads them. */
 export function splitFrontmatter(source: string): { frontmatter: string; body: string } {
   const first = parse(source, { positions: true }).children[0] as { type: string; pos?: { endOffset: number } } | undefined;
   if (first?.type !== 'frontmatter' || first.pos === undefined) return { frontmatter: '', body: source };
-  const end = utf16Index(source, first.pos.endOffset);
+  const end = stringOffsetOfByte(source, first.pos.endOffset);
   const split = end + (/^(?:\r\n|\n)/.exec(source.slice(end))?.[0].length ?? 0);
   return { frontmatter: source.slice(0, split), body: source.slice(split) };
 }
