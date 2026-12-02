@@ -32,11 +32,16 @@
     "@tiptap/extension-underline": "^3.35.1",
     "@tiptap/pm": "^3.35.1",
     "@tiptap/starter-kit": "^3.35.1",
+    "@viz-js/viz": "3.31.0",
+    "chart.js": "4.6.1",
     "highlight.js": "^11.11.1",
     "katex": "^0.19.1",
     "lowlight": "^3.3.0",
     "mermaid": "12.4.1",
-    "prismjs": "^1.29.0"
+    "prismjs": "^1.29.0",
+    "vega": "6.4.0",
+    "vega-embed": "7.3.0",
+    "vega-lite": "6.5.0"
   },
   "devDependencies": {
     "happy-dom": "^21.0.4",

@@ -19,6 +19,8 @@ The editor now follows the current Carve grammar and engine for document import 
 
 ### Improvements
 
+- Graphviz, Vega-Lite and Chart.js fences render in the preview, loaded on demand like Mermaid. Graphviz output is sanitized, and Vega-Lite fetches no external data.
+- `::youtube[ID]` and `::vimeo[ID]` show a click-to-load player in the preview; nothing is requested from the provider before the click.
 - The Carve packages move to their current `main` commits, and Tiptap moves to 3.35. The front matter split uses the engine's `stringOffsetOfByte` in place of a local copy.
 - The lint panel labels Hint findings and shows them muted instead of in the error color (#82).
 - Table boundaries, headers, alignment, spans and continuation markers get separate colors in code blocks and the preview (#77).

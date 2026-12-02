@@ -28,6 +28,8 @@ import { SAMPLE } from './sample';
 import { isLintHint, lintFindingLabel, lintFindingRange } from './lint-findings';
 import { isDiffPre } from './diff-fence';
 import { upgradeOffer, type UpgradeOffer } from './upgrade-offer';
+import { disposeDiagrams, renderDiagrams, showDiagramError } from './diagrams';
+import { enhanceMediaEmbeds } from './media-embed';
 
 hljs.registerLanguage('csv', csv);
 hljs.registerLanguage('tsv', tsv);
@@ -105,12 +107,16 @@ function loadMermaid(): Promise<(typeof import('mermaid'))['default']> {
 }
 
 function showMermaidError(node: HTMLElement, error: unknown): void {
-  node.classList.add('diagram-error');
-  const message = document.createElement('p');
-  message.className = 'diagram-error-message';
-  message.setAttribute('role', 'alert');
-  message.textContent = `Mermaid could not render: ${error instanceof Error ? error.message : String(error)}`;
-  node.after(message);
+  showDiagramError(node, 'Mermaid', error);
+}
+
+let diagramTimer: number | undefined;
+
+function scheduleDiagrams(revision: number): void {
+  window.clearTimeout(diagramTimer);
+  diagramTimer = window.setTimeout(() => {
+    if (revision === previewRevision) void renderDiagrams(previewEl, () => revision === previewRevision);
+  }, 250);
 }
 
 function scheduleMermaid(revision: number): void {
@@ -171,6 +177,7 @@ function refreshOutputs(carve: string): void {
     });
   }
   try {
+    disposeDiagrams();
     previewEl.innerHTML = carveToHtmlRaw(carve);
     previewEl.querySelectorAll<HTMLElement>('.math[role="math"]').forEach(math => {
       const wrapped = math.textContent ?? '';
@@ -233,7 +240,9 @@ function refreshOutputs(carve: string): void {
       pre.replaceWith(wrapper);
       wrapper.append(pre, toolbar);
     });
+    enhanceMediaEmbeds(previewEl);
     scheduleMermaid(revision);
+    scheduleDiagrams(revision);
   } catch (err) {
     previewEl.textContent = `Preview error: ${(err as Error).message}`;
   }

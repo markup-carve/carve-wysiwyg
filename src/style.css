@@ -666,3 +666,26 @@ figure[data-carve-figure-group] > figcaption {
 .editor-surface .ProseMirror .ProseMirror-selectednode { outline: 2px solid var(--accent); outline-offset: 1px; }
 .editor-surface .ProseMirror pre[data-carve-type="comment"]::before { display: block; margin-block-end: .25rem; }
 .editor-surface .ProseMirror pre[data-carve-type="comment"] > code { white-space: pre-wrap; }
+
+/* Graphviz, Vega-Lite and Chart.js fences once rendered, and click-to-load media players. */
+.preview-pane .diagram-rendered { background: none; border: 0; padding: 0; white-space: normal; overflow-x: auto; }
+.preview-pane pre.graphviz.diagram-rendered svg { max-width: 100%; height: auto; }
+.preview-pane pre.graphviz.diagram-rendered svg :is(text) { fill: var(--text); }
+.preview-pane pre.graphviz.diagram-rendered svg :is(path, polygon, ellipse)[stroke="black"] { stroke: var(--text); }
+.preview-pane pre.graphviz.diagram-rendered svg polygon[fill="white"] { fill: transparent; }
+.preview-pane div.chart.diagram-rendered { position: relative; max-width: 640px; }
+.preview-pane .media-embed { display: block; margin-block: 0 var(--carve-space-4, 1rem); }
+.preview-pane span.media-embed { display: inline; margin: 0; }
+.preview-pane .media-embed-load {
+  font: inherit;
+  color: var(--text);
+  background: var(--carve-raised);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: .6rem .9rem;
+  cursor: pointer;
+}
+.preview-pane .media-embed-load.media-embed-inline { padding: 0 .4rem; }
+.preview-pane .media-embed-frame { display: block; width: 100%; max-width: 640px; aspect-ratio: 16 / 9; border: 0; border-radius: 6px; }
+.preview-pane .media-embed-frame.media-embed-inline { display: inline-block; width: 320px; vertical-align: middle; }
+.preview-pane .media-embed-invalid { text-decoration: wavy underline var(--danger); }
