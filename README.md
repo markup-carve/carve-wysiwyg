@@ -55,9 +55,17 @@ Carve highlighter is registered alongside common programming languages, with
 carve-grammars' CSV and TSV definitions so a delimited table body shows its
 separators and quoted fields.
 The **Diagrams** palette group includes Mermaid, Graphviz, D2, PlantUML,
-WaveDrom, ABC music, Vega-Lite, and Chart.js source blocks. Mermaid renders
-lazily in this demo; the other formats demonstrate Carve's hydration elements
-for hosts to connect to their corresponding client or build-time renderer.
+WaveDrom, ABC music, Vega-Lite, and Chart.js source blocks. Mermaid, Graphviz,
+Vega-Lite and Chart.js render in the preview, each library loaded only when the
+document holds such a fence. Graphviz output passes carve-js's SVG sanitizer,
+and Vega-Lite gets a loader that fetches no external data. D2, PlantUML,
+WaveDrom and ABC show their source: they demonstrate Carve's hydration elements
+for hosts to connect to their own client or build-time renderer.
+
+`::youtube[ID]` and `::vimeo[ID]` (or `:youtube[ID]` inside a paragraph) show
+a "Load video" button in the preview. carve-js has no media-embed extension, so
+the editor keeps the line as a block, and the preview contacts YouTube
+(`youtube-nocookie.com`) or Vimeo (`dnt=1`) only after the click.
 Inline and display TeX are available under **Math** and rendered with KaTeX in
 the live preview.
 

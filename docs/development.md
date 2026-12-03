@@ -23,8 +23,7 @@ version ranges.
 touch a pin) verify the pins. A published carve-grammars range must install
 from the npm registry, and trailing the latest published version is a warning.
 A commit pin must match the lockfile's resolved commit and belong to the
-upstream default branch, or to the branch `CARVE_PIN_BRANCH` names (`pins.yml`
-sets it to `next2` for pull requests into `next2`), and when both packages are
+upstream default branch, or to the branch `CARVE_PIN_BRANCH` names, and when both packages are
 commit pins the grammar must not be older than the spec revision of the
 installed engine. A grammar build that bundles no engine, as the 0.2 grammars
 do, only warns about that gap. Published tarballs

@@ -410,7 +410,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .72); }
 .carve-delete { text-decoration: line-through; text-decoration-color: #f7768e; }
 
 /* Editorial annotations should read as review UI, not ordinary document text. */
-.editor-surface .ProseMirror pre[data-carve-comment] {
+.editor-surface .ProseMirror :is(pre[data-carve-comment], pre[data-carve-type="comment"]) {
   position: relative;
   margin-block: .8rem;
   padding: .7rem .85rem .75rem 2.6rem;
@@ -422,12 +422,12 @@ dialog::backdrop { background: rgba(0, 0, 0, .72); }
   font-family: inherit;
   line-height: 1.45;
 }
-.editor-surface .ProseMirror pre[data-carve-comment]::before {
+.editor-surface .ProseMirror :is(pre[data-carve-comment], pre[data-carve-type="comment"])::before {
   content: "✦  Comment";
   color: #f3c77b;
   letter-spacing: .09em;
 }
-.editor-surface .ProseMirror pre[data-carve-comment]::after {
+.editor-surface .ProseMirror :is(pre[data-carve-comment], pre[data-carve-type="comment"])::after {
   content: "";
   position: absolute;
   inset-block: .65rem;
@@ -465,12 +465,12 @@ dialog::backdrop { background: rgba(0, 0, 0, .72); }
   font-size: .7em;
   vertical-align: super;
 }
-:root[data-theme="light"] .editor-surface .ProseMirror pre[data-carve-comment],
+:root[data-theme="light"] .editor-surface .ProseMirror :is(pre[data-carve-comment], pre[data-carve-type="comment"]),
 :root[data-theme="light"] .editor-surface .ProseMirror span[data-carve-comment-inline],
 :root[data-theme="light"] .editor-surface .ProseMirror .critic-comment {
   color: #593a00;
 }
-:root[data-theme="light"] .editor-surface .ProseMirror pre[data-carve-comment]::before,
+:root[data-theme="light"] .editor-surface .ProseMirror :is(pre[data-carve-comment], pre[data-carve-type="comment"])::before,
 :root[data-theme="light"] .editor-surface .ProseMirror span[data-carve-comment-inline]::before,
 :root[data-theme="light"] .editor-surface .ProseMirror .critic-comment::after {
   color: #805000;
@@ -566,3 +566,126 @@ figure[data-carve-figure-group] > figcaption {
 }
 .ProseMirror blockquote > p { margin-block: 0 var(--carve-quote-gap, var(--carve-space-3)); }
 .ProseMirror blockquote > :last-child { margin-block-end: 0; }
+
+/* The carve-grammars 0.2 Tiptap kit: its nodes carry data-carve-type and carve-* classes,
+ * not the renderer's elements, so they get the preview's look here. */
+.editor-surface .ProseMirror :is(td, th) {
+  border: var(--carve-border-width, 1px) solid var(--border);
+  vertical-align: top;
+}
+.editor-surface .ProseMirror th { background: var(--carve-sunk); }
+.editor-surface .ProseMirror :is(td, th) > p { margin: 0; }
+.editor-surface .ProseMirror .selectedCell { background: var(--carve-accent-soft); }
+.editor-surface .ProseMirror .tableWrapper { overflow-x: auto; margin-block-end: var(--carve-space-4, 1rem); }
+
+.editor-surface .ProseMirror .carve-admonition {
+  --carve-adm: var(--carve-neutral);
+  --carve-adm-wash: var(--carve-neutral-wash);
+  border-inline-start: var(--carve-accent-width, 4px) solid var(--carve-adm);
+  border-radius: var(--carve-radius, 6px);
+  background: var(--carve-adm-wash);
+  padding: var(--carve-space-3, .75rem) var(--carve-space-4, 1rem);
+  margin-block: 0 var(--carve-space-4, 1rem);
+}
+.editor-surface .ProseMirror .carve-admonition:is([data-kind="note"], [data-kind="info"]) {
+  --carve-adm: var(--carve-info);
+  --carve-adm-wash: var(--carve-info-wash);
+}
+.editor-surface .ProseMirror .carve-admonition:is([data-kind="tip"], [data-kind="success"]) {
+  --carve-adm: var(--carve-success);
+  --carve-adm-wash: var(--carve-success-wash);
+}
+.editor-surface .ProseMirror .carve-admonition[data-kind="warning"] {
+  --carve-adm: var(--carve-warn);
+  --carve-adm-wash: var(--carve-warn-wash);
+}
+.editor-surface .ProseMirror .carve-admonition[data-kind="danger"] {
+  --carve-adm: var(--carve-danger);
+  --carve-adm-wash: var(--carve-danger-wash);
+}
+.editor-surface .ProseMirror .carve-admonition::before {
+  content: attr(data-kind);
+  display: block;
+  font-size: .75rem;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--carve-adm);
+}
+.editor-surface .ProseMirror .carve-admonition > :last-child { margin-block-end: 0; }
+.editor-surface .ProseMirror [data-carve-type="title"] {
+  font-weight: 600;
+  color: var(--carve-adm, var(--text));
+  margin-block-end: var(--carve-space-2, .5rem);
+}
+.editor-surface .ProseMirror :is(.carve-directive, .carve-block-extension, .carve-section) {
+  border-inline-start: 2px dashed var(--border);
+  padding-inline-start: var(--carve-space-3, .75rem);
+}
+
+.editor-surface .ProseMirror aside.carve-footnote {
+  color: var(--muted);
+  font-size: .92em;
+  border-block-start: 1px solid var(--border);
+  padding-block-start: var(--carve-space-2, .5rem);
+  margin-block: var(--carve-space-4, 1rem) 0;
+}
+.editor-surface .ProseMirror aside.carve-footnote::before {
+  content: "[^" attr(data-key) "]";
+  font-family: var(--carve-font-mono, ui-monospace, monospace);
+  color: var(--accent);
+  margin-inline-end: .5em;
+}
+.editor-surface .ProseMirror aside.carve-footnote > p:first-of-type { display: inline; }
+.editor-surface .ProseMirror .carve-footnote-ref { color: var(--accent); }
+
+.editor-surface .ProseMirror .carve-line-block > p { margin: 0; }
+.editor-surface .ProseMirror .carve-line-block { margin-block-end: var(--carve-space-4, 1rem); }
+
+/* Nodes the kit keeps whole: visible as one unit, not as editable text. */
+.editor-surface .ProseMirror :is(.carve-block, .carve-inline) {
+  font-family: var(--carve-font-mono, ui-monospace, monospace);
+  font-size: .88em;
+  color: var(--carve-accent-ink);
+  background: var(--carve-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: 4px;
+  padding: 0 .3em;
+}
+.editor-surface .ProseMirror .carve-block {
+  display: block;
+  padding: .35rem .6rem;
+  margin-block-end: var(--carve-space-4, 1rem);
+}
+.editor-surface .ProseMirror :is(.carve-inline-smart-punctuation, .carve-inline-non-breaking-space) {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.editor-surface .ProseMirror .ProseMirror-selectednode { outline: 2px solid var(--accent); outline-offset: 1px; }
+.editor-surface .ProseMirror pre[data-carve-type="comment"]::before { display: block; margin-block-end: .25rem; }
+.editor-surface .ProseMirror pre[data-carve-type="comment"] > code { white-space: pre-wrap; }
+
+/* Graphviz, Vega-Lite and Chart.js fences once rendered, and click-to-load media players. */
+.preview-pane .diagram-rendered { background: none; border: 0; padding: 0; white-space: normal; overflow-x: auto; }
+.preview-pane pre.graphviz.diagram-rendered svg { max-width: 100%; height: auto; }
+.preview-pane pre.graphviz.diagram-rendered svg :is(text) { fill: var(--text); }
+.preview-pane pre.graphviz.diagram-rendered svg :is(path, polygon, ellipse)[stroke="black"] { stroke: var(--text); }
+.preview-pane pre.graphviz.diagram-rendered svg polygon[fill="white"] { fill: transparent; }
+.preview-pane div.chart.diagram-rendered { position: relative; max-width: 640px; }
+.preview-pane .media-embed { display: block; margin-block: 0 var(--carve-space-4, 1rem); }
+.preview-pane span.media-embed { display: inline; margin: 0; }
+.preview-pane .media-embed-load {
+  font: inherit;
+  color: var(--text);
+  background: var(--carve-raised);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: .6rem .9rem;
+  cursor: pointer;
+}
+.preview-pane .media-embed-load.media-embed-inline { padding: 0 .4rem; }
+.preview-pane .media-embed-frame { display: block; width: 100%; max-width: 640px; aspect-ratio: 16 / 9; border: 0; border-radius: 6px; }
+.preview-pane .media-embed-frame.media-embed-inline { display: inline-block; width: 320px; vertical-align: middle; }
+.preview-pane .media-embed-invalid { text-decoration: wavy underline var(--danger); }
