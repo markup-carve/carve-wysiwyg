@@ -74,12 +74,15 @@ Inspect the exact Carve output at any time.
 
 See </#structured-content> for the target-aware cross-reference in action, and
 open this footnote[^fidelity]. The AST is expanded below and [the project][carve]
-uses a reusable link definition. Evidence can be retargeted from [@carve2026].
+uses a reusable link definition. Evidence can be retargeted from :cite[carve2026].
 Edit the document to see lint and normalization feedback update live.
 
 *[AST]: Abstract Syntax Tree
 
-[@carve2026]: Markup Carve contributors. (2026). Carve.
+::: references
+:: carve2026
+: Markup Carve contributors. (2026). Carve.
+:::
 
 [carve]: https://github.com/markup-carve "Markup Carve"
 

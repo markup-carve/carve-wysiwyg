@@ -255,6 +255,7 @@ function loadCarve(source: string): void {
   setCarveDocument(editor, carveToEditorDocument(source));
   loadedSource = source;
   refreshOutputs(editorToCarve(editor));
+  updateCommentToggle();
 }
 
 editor = createCarveEditor({
