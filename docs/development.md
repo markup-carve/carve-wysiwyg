@@ -13,11 +13,9 @@ npm run check:pins
 
 ## Dependency pins
 
-On `main` the three Carve packages are pinned to `github:owner/repo#sha`
-commits on their own `main` branches, since Carve 0.2 is not published yet:
-`@markup-carve/carve` (carve-js), `@markup-carve/carve-grammars` and
-`@markup-carve/carve-css`. The `0.1` branch keeps the published 0.1 npm
-version ranges.
+The three Carve packages install from npm: `@markup-carve/carve` (carve-js),
+`@markup-carve/carve-grammars` and `@markup-carve/carve-css`. To test an
+unreleased change, pin a `github:owner/repo#sha` commit instead.
 
 `npm run check:pins` and `.github/workflows/pins.yml` (on pull requests that
 touch a pin) verify the pins. A published carve-grammars range must install

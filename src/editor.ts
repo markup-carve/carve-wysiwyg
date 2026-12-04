@@ -12,6 +12,7 @@ import * as carve from '@markup-carve/carve';
 import { importDocument } from '@markup-carve/carve';
 import { CarveKit, carveToProseMirror, proseMirrorToTree, serializeToCarve } from '@markup-carve/carve-grammars/tiptap';
 import { CarveCodeHighlight } from './code-highlight';
+import { TableAlignment } from './table-align';
 
 export interface CarveEditorOptions {
   element: HTMLElement;
@@ -49,6 +50,7 @@ export const EDITOR_EXTENSIONS: Extensions = [
   CarveKit,
   CarveShortcuts,
   CarveCodeHighlight,
+  TableAlignment,
 ];
 
 /** Carve source for a kit document; a tree the writer cannot spell is written with its loss report dropped. */

@@ -667,6 +667,113 @@ figure[data-carve-figure-group] > figcaption {
 .editor-surface .ProseMirror pre[data-carve-type="comment"]::before { display: block; margin-block-end: .25rem; }
 .editor-surface .ProseMirror pre[data-carve-type="comment"] > code { white-space: pre-wrap; }
 
+/* Inline units: editorial notes keep the comment look, references show their source marker. */
+.editor-surface .ProseMirror :is(.carve-inline-comment, .carve-inline-critic-comment) {
+  font: inherit;
+  color: #ead9b6;
+  background: color-mix(in srgb, var(--carve-warn-wash) 88%, var(--panel));
+  border-color: color-mix(in srgb, var(--carve-warn) 55%, transparent);
+  border-radius: 999px;
+  padding: .08em .45em .12em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.editor-surface .ProseMirror :is(.carve-inline-comment, .carve-inline-critic-comment)::before {
+  content: "✦ ";
+  color: #f3c77b;
+  font-size: .85em;
+}
+.editor-surface .ProseMirror .carve-inline-critic-comment { border-radius: 4px; }
+:root[data-theme="light"] .editor-surface .ProseMirror :is(.carve-inline-comment, .carve-inline-critic-comment) { color: #593a00; }
+:root[data-theme="light"] .editor-surface .ProseMirror :is(.carve-inline-comment, .carve-inline-critic-comment)::before { color: #805000; }
+.editor-surface .ProseMirror .carve-inline-mention::before { content: "@"; }
+.editor-surface .ProseMirror .carve-inline-tag::before { content: "#"; }
+.editor-surface .ProseMirror .carve-inline-symbol::before { content: ":"; }
+.editor-surface .ProseMirror .carve-inline-symbol::after { content: ":"; }
+.editor-surface .ProseMirror .carve-inline-xref::before { content: "#"; }
+.editor-surface .ProseMirror .carve-block-abbreviation-def::before { content: "Abbreviation · "; color: var(--muted); }
+.editor-surface .ProseMirror .carve-block-link-reference-definition::before { content: "Link definition · "; color: var(--muted); }
+
+.editor-surface .ProseMirror ul[data-type="taskList"] { list-style: none; padding-inline-start: 0; }
+.editor-surface .ProseMirror ul[data-type="taskList"] ul[data-type="taskList"] { padding-inline-start: 1.5rem; }
+.editor-surface .ProseMirror ul[data-type="taskList"] > li[data-checked] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  column-gap: .5rem;
+}
+.editor-surface .ProseMirror ul[data-type="taskList"] > li[data-checked="true"] > div > p { color: var(--muted); }
+.editor-surface .ProseMirror ul[data-type="taskList"] > li > div > :first-child { margin-block-start: 0; }
+.editor-surface .ProseMirror ul[data-type="taskList"] > li > div > :last-child { margin-block-end: 0; }
+
+.editor-surface .ProseMirror :is(.carve-tabset, .carve-codegroup) {
+  border: 1px solid var(--border);
+  border-radius: var(--carve-radius, 6px);
+  margin-block-end: var(--carve-space-4, 1rem);
+}
+.editor-surface .ProseMirror :is(.carve-tabset-bar, .carve-codegroup-bar) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 4px 4px 0;
+  border-block-end: 1px solid var(--border);
+  background: var(--carve-sunk);
+}
+.editor-surface .ProseMirror :is(.carve-tabset-bar, .carve-codegroup-bar) button {
+  appearance: none;
+  border: 0;
+  border-block-end: 3px solid transparent;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: .875em;
+  padding: 6px 12px;
+  white-space: nowrap;
+}
+.editor-surface .ProseMirror :is(.carve-tabset-bar, .carve-codegroup-bar) button:hover { color: var(--text); }
+.editor-surface .ProseMirror :is(.carve-tabset-tab, .carve-codegroup-tab)[aria-selected="true"] {
+  border-block-end-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.editor-surface .ProseMirror :is(.carve-tabset-controls, .carve-codegroup-controls) { margin-inline-start: auto; }
+.editor-surface .ProseMirror :is(.carve-tabset-panels, .carve-codegroup-panels) { padding: .75rem; }
+.editor-surface .ProseMirror .carve-tabset-panels > .tab { background: none; border: 0; padding: 0; margin: 0; }
+
+.editor-surface .ProseMirror .carve-frontmatter-card {
+  border: 1px solid var(--border);
+  border-radius: var(--carve-radius, 6px);
+  margin-block-end: var(--carve-space-4, 1rem);
+  background: var(--carve-sunk);
+}
+.editor-surface .ProseMirror .carve-frontmatter-summary {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  padding: .6rem .75rem;
+  text-align: start;
+}
+.editor-surface .ProseMirror .carve-frontmatter-summary::before { content: "▸"; display: inline-block; margin-inline-end: .5rem; }
+.editor-surface .ProseMirror .carve-frontmatter-summary[aria-expanded="true"]::before { transform: rotate(90deg); }
+.editor-surface .ProseMirror .carve-frontmatter-fields { display: grid; gap: .6rem; padding: 0 .75rem; }
+.editor-surface .ProseMirror .carve-frontmatter-fields label { display: grid; gap: .25rem; font-size: .875rem; }
+.editor-surface .ProseMirror .carve-frontmatter-fields :is(input, textarea) {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  padding: .3rem .5rem;
+}
+.editor-surface .ProseMirror pre.carve-frontmatter { margin: .75rem; }
+.editor-surface .ProseMirror .carve-frontmatter-card:has(> div > .carve-frontmatter-summary[aria-expanded="false"]) > pre { display: none; }
+
 /* Graphviz, Vega-Lite and Chart.js fences once rendered, and click-to-load media players. */
 .preview-pane .diagram-rendered { background: none; border: 0; padding: 0; white-space: normal; overflow-x: auto; }
 .preview-pane pre.graphviz.diagram-rendered svg { max-width: 100%; height: auto; }
