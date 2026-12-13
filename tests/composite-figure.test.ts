@@ -96,7 +96,7 @@ describe('composite figures through the editor', () => {
   });
 
   it('the captured 0.1 engine AST, migrated, maps to the same node as the live parse', () => {
-    const fromAst = treeToProseMirror(migrateTree(fixture.ast as never).document as never) as Node;
+    const fromAst = treeToProseMirror(migrateTree(fixture.ast as never).tree as never) as Node;
     const fromSource = treeToProseMirror(parse(fixture.source)) as Node;
     expect(types(fromAst)).toEqual(['carveCaptioned']);
     expect(JSON.stringify(fromAst.content)).toBe(JSON.stringify(fromSource.content));

@@ -3,13 +3,10 @@
  * Carve 0.2 engine. Keeping this seam in one module makes the app exercise the
  * same public API that downstream editors consume.
  */
-import { parse, renderWithDocumentTransforms, stringOffsetOfByte, tabsExtensions, tabsRenderer, type DocumentNode } from '@markup-carve/carve';
-import { citations, codeGroup, details, presets, spoiler, withExtensions } from '@markup-carve/carve/extensions';
+import { parse, renderWithDocumentTransforms, stringOffsetOfByte, type DocumentNode } from '@markup-carve/carve';
+import { citations, codeGroup, details, presets, spoiler, tabs, withExtensions } from '@markup-carve/carve/extensions';
 
-const BUNDLE = withExtensions(citations(), codeGroup(), details(), spoiler(), presets(), {
-  extensions: tabsExtensions,
-  renderers: { 'carve.tabs': tabsRenderer },
-});
+const BUNDLE = withExtensions(citations(), codeGroup(), details(), spoiler(), presets(), tabs());
 const EXTENSION_OPTIONS = { extensions: BUNDLE.extensions, renderers: BUNDLE.renderers };
 export { carveToEditorDocument } from './editor';
 
@@ -26,7 +23,7 @@ export function splitFrontmatter(source: string): { frontmatter: string; body: s
 
 /** Render Carve source for the preview pane. */
 export function carveToHtmlRaw(source: string): string {
-  const html = renderWithDocumentTransforms(source, BUNDLE.transforms ?? [], EXTENSION_OPTIONS).html;
+  const html = renderWithDocumentTransforms(source, [], EXTENSION_OPTIONS).html;
   const withCodeLanguages = html.replace(
     /<pre([^>]*)><code class="language-([^"\s]+)"/g,
     '<pre$1 data-language="$2"><code class="language-$2"',

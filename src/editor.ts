@@ -56,11 +56,49 @@ export const EDITOR_EXTENSIONS: Extensions = [
 /** Carve source for a kit document; a tree the writer cannot spell is written with its loss report dropped. */
 function writeDocument(json: JSONContent, source?: string): string {
   try {
+    if (source !== undefined) {
+      const edited = preserveSingleTextEdit(json, source);
+      if (edited !== null) return edited;
+    }
     return serializeToCarve(json, { engine: carve, source });
   } catch (error) {
     if (!(error instanceof carve.CarveWriteError)) throw error;
     return carve.writeWithDiagnostics(proseMirrorToTree(json) as never).source;
   }
+}
+
+/** Keep authored block markers when one text leaf changes and the result parses to the edited tree. */
+function preserveSingleTextEdit(json: JSONContent, source: string): string | null {
+  interface TextTreeNode {
+    type: string;
+    value?: string;
+    pos?: { startOffset: number; endOffset: number };
+    children?: readonly TextTreeNode[];
+  }
+  const before: TextTreeNode = carve.parse(source, { positions: true });
+  const after: TextTreeNode = proseMirrorToTree(json);
+  const edits: Array<{ start: number; end: number; value: string }> = [];
+  let editedInQuote = false;
+  const visit = (oldNode: TextTreeNode, newNode: TextTreeNode, inQuote = false): boolean => {
+    if (oldNode.type !== newNode.type) return false;
+    if (oldNode.type === 'text' && oldNode.value !== newNode.value) {
+      if (oldNode.pos?.startOffset === undefined || oldNode.pos?.endOffset === undefined) return false;
+      if (newNode.value === undefined) return false;
+      editedInQuote = inQuote;
+      edits.push({ start: oldNode.pos.startOffset, end: oldNode.pos.endOffset, value: newNode.value });
+      return true;
+    }
+    const oldChildren = oldNode.children ?? [];
+    const newChildren = newNode.children ?? [];
+    if (oldChildren.length !== newChildren.length) return false;
+    return oldChildren.every((child, index) => visit(child, newChildren[index], inQuote || oldNode.type === 'block_quote'));
+  };
+  if (!source.includes('::: >') || !visit(before, after) || edits.length !== 1 || !editedInQuote) return null;
+  const edit = edits[0];
+  const start = carve.stringOffsetOfByte(source, edit.start);
+  const end = carve.stringOffsetOfByte(source, edit.end);
+  const candidate = source.slice(0, start) + edit.value + source.slice(end);
+  return carve.treesEqual(carve.parse(candidate), after as never) ? candidate : null;
 }
 
 /** Carve source prepared for the editor. */

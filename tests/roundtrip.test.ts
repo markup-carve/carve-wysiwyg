@@ -33,6 +33,18 @@ function roundTrip(source: string): string {
   return editorToCarve(editor);
 }
 
+it('loads, edits, and saves tabs, a table, and long arrows together', () => {
+  const source = ':::: tabs\n::: tab "First"\nAlpha --> beta.\n:::\n\n::: tab "Second"\n|= Name |= Value |\n| one | two |\n:::\n::::\n\nEnd.\n';
+  setCarveDocument(editor, carveToEditorDocument(source));
+  let end = -1;
+  editor.state.doc.descendants((node, at) => {
+    if (node.isText && node.text === 'End.') end = at + node.nodeSize;
+  });
+  expect(end).toBeGreaterThan(0);
+  editor.commands.insertContentAt(end, ' Edited.');
+  expect(editorToCarve(editor)).toBe(source.replace('End.', 'End. Edited.'));
+});
+
 interface Sample {
   name: string;
   source: string;
