@@ -11,6 +11,7 @@ The editor now follows the current Carve grammar and engine for document import 
 
 ### Fixes
 
+- Editing keeps more of the source and no longer fails to save: Enter at a line end of a multi-line paragraph, a paragraph with an abbreviation, and a heading turned into a paragraph now save; an edited `#` heading stays `#`, and an edited numbered list keeps its numbers instead of turning into `.` markers (carve-grammars Tiptap kit).
 - Table spans and wrapped attributes follow the current grammar and engine behavior in the editor (#48).
 - Captioned `{.diff}` fences now render as diffs in the editor and the preview (#80).
 - The table recipe and the starter document write cell alignment in braces (`|={<}`, `|={>}`), so they round-trip unchanged (#82).
