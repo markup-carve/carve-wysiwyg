@@ -73,7 +73,7 @@ describe('editing keeps the authored spelling outside the edit', () => {
     editor.commands.insertContentAt(endOfText(), '!');
     setCarveDocument(editor, carveToEditorDocument('# Fresh\n'));
     editor.commands.insertContentAt(endOfText(), '!');
-    // The edited heading is written by the engine, which spells headings with `=`.
-    expect(editorToCarve(editor)).toBe('= Fresh!\n');
+    // The edited heading keeps the `#` of the new document's source, not anything of the old one.
+    expect(editorToCarve(editor)).toBe('# Fresh!\n');
   });
 });
