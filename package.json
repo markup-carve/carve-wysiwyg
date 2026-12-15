@@ -13,9 +13,9 @@
     "check:pins": "node scripts/check-carve-pins.mjs"
   },
   "dependencies": {
-    "@markup-carve/carve": "0.2.1",
-    "@markup-carve/carve-css": "^0.2.0",
-    "@markup-carve/carve-grammars": "github:markup-carve/carve-grammars#0186ceeca57decbf408ed921be644880ef351909",
+    "@markup-carve/carve": "0.2.2",
+    "@markup-carve/carve-css": "0.2.1",
+    "@markup-carve/carve-grammars": "0.2.5",
     "@tiptap/core": "^3.35.1",
     "@tiptap/extension-code-block": "^3.35.1",
     "@tiptap/extension-highlight": "^3.35.1",
