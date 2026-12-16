@@ -11,6 +11,8 @@ The editor now follows the current Carve grammar and engine for document import 
 
 ### Fixes
 
+- Every toolbar command saves on the whole document: a heading, quote, list or code block over everything no longer stops the Carve source from updating, and an empty heading or a footnote inside the selection no longer does either (carve-grammars Tiptap kit).
+- Undo no longer brings back the document that was open before the last import.
 - Editing keeps more of the source and no longer fails to save: Enter at a line end of a multi-line paragraph, a paragraph with an abbreviation, and a heading turned into a paragraph now save; an edited `#` heading stays `#`, and an edited numbered list keeps its numbers instead of turning into `.` markers (carve-grammars Tiptap kit).
 - Table spans and wrapped attributes follow the current grammar and engine behavior in the editor (#48).
 - Captioned `{.diff}` fences now render as diffs in the editor and the preview (#80).
@@ -22,6 +24,7 @@ The editor now follows the current Carve grammar and engine for document import 
 
 ### Improvements
 
+- Toolbar buttons align the table column at the cursor left, center or right. New rows and columns keep the alignment.
 - Graphviz, Vega-Lite and Chart.js fences render in the preview, loaded on demand like Mermaid. Graphviz output is sanitized, and Vega-Lite fetches no external data.
 - `::youtube[ID]` and `::vimeo[ID]` show a click-to-load player in the preview; nothing is requested from the provider before the click.
 - Tiptap moves to 3.35. The front matter split uses the engine's `stringOffsetOfByte` in place of a local copy.

@@ -641,6 +641,11 @@ const toolbarActive: Record<string, () => boolean> = {
   link: () => editor.isActive('link'),
 };
 
+const alignButtons = document.querySelectorAll<HTMLButtonElement>('[data-align]');
+alignButtons.forEach(button => button.addEventListener('click', () => {
+  editor.chain().focus().alignColumn(button.dataset.align as 'left' | 'center' | 'right').run();
+}));
+
 const codeBlockButton = $('#open-code-block') as HTMLButtonElement;
 
 function updateToolbarState(): void {
@@ -648,6 +653,8 @@ function updateToolbarState(): void {
     button.setAttribute('aria-pressed', String(toolbarActive[button.dataset.action!]?.() ?? false));
   });
   codeBlockButton.setAttribute('aria-pressed', String(editor.isActive('codeBlock')));
+  const inTable = editor.isActive('table');
+  alignButtons.forEach(button => { button.disabled = !inTable; });
 }
 
 const toolbarCommands: Record<string, () => void> = {

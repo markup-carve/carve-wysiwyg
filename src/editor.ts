@@ -8,11 +8,11 @@
  */
 import { Editor, Extension } from '@tiptap/core';
 import type { Extensions, JSONContent } from '@tiptap/core';
+import { EditorState } from '@tiptap/pm/state';
 import * as carve from '@markup-carve/carve';
 import { importDocument } from '@markup-carve/carve';
 import { CarveKit, carveToProseMirror, proseMirrorToTree, serializeToCarve } from '@markup-carve/carve-grammars/tiptap';
 import { CarveCodeHighlight } from './code-highlight';
-import { TableAlignment } from './table-align';
 
 export interface CarveEditorOptions {
   element: HTMLElement;
@@ -50,7 +50,6 @@ export const EDITOR_EXTENSIONS: Extensions = [
   CarveKit,
   CarveShortcuts,
   CarveCodeHighlight,
-  TableAlignment,
 ];
 
 /** Carve source for a kit document; a tree the writer cannot spell is written with its loss report dropped. */
@@ -131,9 +130,11 @@ export function createCarveEditor(opts: CarveEditorOptions): Editor {
   return editor;
 }
 
-/** Load a prepared document into the editor. */
+/** Load a prepared document into the editor, with an undo history of its own. */
 export function setCarveDocument(editor: Editor, doc: EditorDocument): void {
   editor.commands.setCarveContent(doc.content, { emitUpdate: false });
+  // Undo would otherwise bring back the previous document, which `loaded` no longer describes.
+  editor.view.updateState(EditorState.create({ doc: editor.state.doc, plugins: editor.state.plugins }));
   loaded.set(editor, doc.source);
 }
 
