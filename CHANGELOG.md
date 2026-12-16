@@ -6,7 +6,7 @@ The editor now follows the current Carve grammar and engine for document import 
 
 ### Breaking
 
-- The editor runs on Carve 0.2, with the published carve-js 0.2.0, carve-grammars 0.2.1 and carve-css 0.2.0. Source loads into Tiptap through the carve-grammars 0.2 Tiptap kit and is written back through the engine's writer, so divs, admonitions, tabs, figures, captions, definition lists, line blocks, math, footnotes and comments keep their structure after an edit. A node the kit has no editable form for stays an atom and is written back unchanged (see `docs/round-trip.md`).
+- The editor runs on Carve 0.2, with the published carve-js 0.2.0, carve-grammars 0.2.6 and carve-css 0.2.0. Source loads into Tiptap through the carve-grammars 0.2 Tiptap kit and is written back through the engine's writer, so divs, admonitions, tabs, figures, captions, definition lists, line blocks, math, footnotes and comments keep their structure after an edit. A node the kit has no editable form for stays an atom and is written back unchanged (see `docs/round-trip.md`).
 - The starter document and the structure recipes use 0.2 spellings: braced underline, strike and highlight, `{-old-}{+new+}` for a substitution, `:::: tabs` around `::: tab "Title"`, and `:cite[key]` with a references block for a citation.
 
 ### Fixes
