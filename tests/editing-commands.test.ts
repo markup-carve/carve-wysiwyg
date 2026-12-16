@@ -30,6 +30,39 @@ describe('commands over the whole document', () => {
   });
 });
 
+describe('right after loading', () => {
+  it('a heading command leaves the front matter alone', () => {
+    open('---\ntitle: T\n---\n\nBody\n').commands.toggleHeading({ level: 1 });
+    expect(editorToCarve(editor)).toBe('---\ntitle: T\n---\n\n= Body\n');
+  });
+
+  it('a heading command changes the first paragraph, not a footnote', () => {
+    open('[^1]: note\n\nBody[^1]\n\nEnd\n').commands.toggleHeading({ level: 1 });
+    expect(editorToCarve(editor)).toBe('[^1]: note\n\n= Body[^1]\n\nEnd\n');
+  });
+
+  it('typing leaves the citation keys of a leading bibliography alone', () => {
+    const references = '::: references\n:: doe\n: Doe, 2020.\n:::\n\n';
+    open(`${references}Body :cite[doe]\n`).commands.insertContent('x');
+    expect(editorToCarve(editor)).toBe(`${references}xBody :cite[doe]\n`);
+  });
+
+  it('announces the new cursor', () => {
+    open('One\n');
+    let active = false;
+    editor.on('selectionUpdate', () => { active = editor.isActive('heading'); });
+    setCarveDocument(editor, carveToEditorDocument('= Two\n'));
+    expect(active).toBe(true);
+  });
+
+  it('typing keeps a document loaded while everything was selected', () => {
+    open('First\n').commands.selectAll();
+    setCarveDocument(editor, carveToEditorDocument('Second\n'));
+    editor.commands.insertContent('x');
+    expect(editorToCarve(editor)).toBe('xSecond\n');
+  });
+});
+
 describe('undo', () => {
   it('does not bring back the document loaded before', () => {
     open('First\n');

@@ -8,7 +8,8 @@
  */
 import { Editor, Extension } from '@tiptap/core';
 import type { Extensions, JSONContent } from '@tiptap/core';
-import { EditorState } from '@tiptap/pm/state';
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { EditorState, Selection, TextSelection } from '@tiptap/pm/state';
 import * as carve from '@markup-carve/carve';
 import { importDocument } from '@markup-carve/carve';
 import { CarveKit, carveToProseMirror, proseMirrorToTree, serializeToCarve } from '@markup-carve/carve-grammars/tiptap';
@@ -130,12 +131,28 @@ export function createCarveEditor(opts: CarveEditorOptions): Editor {
   return editor;
 }
 
+const OUTSIDE_BODY = new Set(['carveFrontmatter', 'carveComment', 'carveRawBlock', 'carveFootnote']);
+
+/** A cursor in the first body text, so a command right after loading does not change the front matter. */
+function bodyStart(doc: ProseMirrorNode): Selection {
+  let at: number | null = null;
+  doc.descendants((node, pos) => {
+    if (at !== null || OUTSIDE_BODY.has(node.type.name) || node.attrs.carve?.kind === 'references') return false;
+    if (node.isTextblock) at = pos + 1;
+    return true;
+  });
+  return at === null ? Selection.atStart(doc) : TextSelection.create(doc, at);
+}
+
 /** Load a prepared document into the editor, with an undo history of its own. */
 export function setCarveDocument(editor: Editor, doc: EditorDocument): void {
   editor.commands.setCarveContent(doc.content, { emitUpdate: false });
   // Undo would otherwise bring back the previous document, which `loaded` no longer describes.
-  editor.view.updateState(EditorState.create({ doc: editor.state.doc, plugins: editor.state.plugins }));
+  const { doc: current, plugins } = editor.state;
+  editor.view.updateState(EditorState.create({ doc: current, selection: bodyStart(current), plugins }));
   loaded.set(editor, doc.source);
+  // updateState runs no transaction, so listeners such as the toolbar do not hear of the new cursor.
+  editor.emit('selectionUpdate', { editor, transaction: editor.state.tr });
 }
 
 /** The front matter of the editor document as Carve source, or '' when it has none. */
