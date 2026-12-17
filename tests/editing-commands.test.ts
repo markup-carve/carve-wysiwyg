@@ -1,0 +1,74 @@
+/** Whole-document commands and undo, as the toolbar and the keyboard run them. */
+import { afterEach, describe, expect, it } from 'vitest';
+import type { Editor } from '@tiptap/core';
+import { SAMPLE } from '../src/sample';
+import { carveToEditorDocument, createCarveEditor, editorToCarve, setCarveDocument } from '../src/editor';
+
+let editor: Editor;
+afterEach(() => editor.destroy());
+
+function open(content: string): Editor {
+  editor = createCarveEditor({ element: document.createElement('div'), content });
+  return editor;
+}
+
+describe('commands over the whole document', () => {
+  it('turns every block into a heading', () => {
+    open('One *b*\n\nTwo\n').chain().selectAll().toggleHeading({ level: 1 }).run();
+    expect(editorToCarve(editor)).toBe('= One *b*\n\n= Two\n');
+  });
+
+  it('quotes the content and leaves front matter and footnotes in the document', () => {
+    open('---\ntitle: T\n---\n\nA[^1]\n\n[^1]: foo\n').chain().selectAll().toggleBlockquote().run();
+    expect(editorToCarve(editor)).toBe('---\ntitle: T\n---\n\n> A[^1]\n\n[^1]: foo\n');
+  });
+
+  it.each(['toggleBlockquote', 'toggleBulletList', 'toggleHighlight', 'setParagraph'] as const)('saves the starter document after %s', command => {
+    open(SAMPLE).commands.selectAll();
+    editor.commands[command]();
+    expect(() => editorToCarve(editor)).not.toThrow();
+  });
+});
+
+describe('right after loading', () => {
+  it('a heading command leaves the front matter alone', () => {
+    open('---\ntitle: T\n---\n\nBody\n').commands.toggleHeading({ level: 1 });
+    expect(editorToCarve(editor)).toBe('---\ntitle: T\n---\n\n= Body\n');
+  });
+
+  it('a heading command changes the first paragraph, not a footnote', () => {
+    open('[^1]: note\n\nBody[^1]\n\nEnd\n').commands.toggleHeading({ level: 1 });
+    expect(editorToCarve(editor)).toBe('[^1]: note\n\n= Body[^1]\n\nEnd\n');
+  });
+
+  it('typing leaves the citation keys of a leading bibliography alone', () => {
+    const references = '::: references\n:: doe\n: Doe, 2020.\n:::\n\n';
+    open(`${references}Body :cite[doe]\n`).commands.insertContent('x');
+    expect(editorToCarve(editor)).toBe(`${references}xBody :cite[doe]\n`);
+  });
+
+  it('announces the new cursor', () => {
+    open('One\n');
+    let active = false;
+    editor.on('selectionUpdate', () => { active = editor.isActive('heading'); });
+    setCarveDocument(editor, carveToEditorDocument('= Two\n'));
+    expect(active).toBe(true);
+  });
+
+  it('typing keeps a document loaded while everything was selected', () => {
+    open('First\n').commands.selectAll();
+    setCarveDocument(editor, carveToEditorDocument('Second\n'));
+    editor.commands.insertContent('x');
+    expect(editorToCarve(editor)).toBe('xSecond\n');
+  });
+});
+
+describe('undo', () => {
+  it('does not bring back the document loaded before', () => {
+    open('First\n');
+    editor.commands.insertContentAt(6, ' edited');
+    setCarveDocument(editor, carveToEditorDocument('Second\n'));
+    editor.commands.undo();
+    expect(editorToCarve(editor)).toBe('Second\n');
+  });
+});
