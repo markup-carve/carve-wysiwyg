@@ -9,7 +9,7 @@
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { isHistoryTransaction } from '@tiptap/pm/history';
 import type { EditorView } from '@tiptap/pm/view';
-import { NodeSelection, Selection, type Transaction } from '@tiptap/pm/state';
+import { NodeSelection, TextSelection, type Transaction } from '@tiptap/pm/state';
 import { Editor, Extension } from '@tiptap/core';
 import type { Extensions, JSONContent } from '@tiptap/core';
 import * as carve from '@markup-carve/carve';
@@ -182,7 +182,8 @@ export function setEditorFrontmatter(editor: Editor, source: string): void {
     // The kit redirects insertContentAt around selected source nodes. Metadata always targets the head.
     const metadata = editor.schema.nodeFromJSON(node);
     const tr = editor.state.tr.replaceWith(0, to, metadata);
-    const caret = Selection.findFrom(tr.doc.resolve(metadata.nodeSize), 1, true);
+    // Descending into a container can put the caret in a hidden panel.
+    const caret = tr.doc.maybeChild(1)?.isTextblock ? TextSelection.create(tr.doc, metadata.nodeSize + 1) : null;
     tr.setSelection(caret ?? NodeSelection.create(tr.doc, 0));
     editor.view.dispatch(tr);
   } else if (to > 0) editor.chain().deleteRange({ from: 0, to }).run();

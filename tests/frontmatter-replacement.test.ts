@@ -50,3 +50,15 @@ it('preserves a leading thematic break when inserting another recipe after metad
     editor.destroy();
   }
 });
+
+it('does not move into a nested panel when metadata is added before a container', () => {
+  const editor = createCarveEditor({ element: document.createElement('div'), content: '::: div\nBody\n:::\n' });
+  try {
+    setEditorFrontmatter(editor, '---\ntitle: New\n---\n');
+    expect(editor.state.selection.from).toBe(0);
+    expect(insertCarve(editor, 'Next\n')).toBe(true);
+    expect(editorToCarve(editor)).toContain('Body');
+  } finally {
+    editor.destroy();
+  }
+});
