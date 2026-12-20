@@ -123,7 +123,8 @@ export function htmlToCarve(html: string): string {
 /** The source each editor was loaded from: an unedited document writes it back byte for byte. */
 const loaded = new WeakMap<Editor, string>();
 
-function revealSourcePanels(view: EditorView): void {
+function revealSourcePanels(view: EditorView): boolean {
+  let switched = false;
   const selection = view.state.selection;
   let child = selection instanceof NodeSelection
     ? view.nodeDOM(selection.from)
@@ -135,10 +136,14 @@ function revealSourcePanels(view: EditorView): void {
       const tabs = container.querySelectorAll<HTMLElement>(':scope > [role="tablist"] [role="tab"]');
       const offset = Number(container.dataset.activeChild) - Number(container.dataset.active);
       const index = Array.from(parent.children).findIndex(element => element === child) - offset;
-      if (tabs[index]?.getAttribute('aria-selected') === 'false') tabs[index].click();
+      if (tabs[index]?.getAttribute('aria-selected') === 'false') {
+        tabs[index].click();
+        switched = true;
+      }
     }
     child = parent;
   }
+  return switched;
 }
 
 function revealSelectedMetadata(view: EditorView): void {
@@ -163,7 +168,11 @@ export function createCarveEditor(opts: CarveEditorOptions): Editor {
     },
     onTransaction: ({ editor, transaction }) => {
       if (transaction.selectionSet && transaction.scrolledIntoView || isHistoryTransaction(transaction)) {
-        revealSourcePanels(editor.view);
+        if (revealSourcePanels(editor.view)) {
+          queueMicrotask(() => {
+            if (!editor.isDestroyed) editor.commands.scrollIntoView();
+          });
+        }
       }
       if (sourceHistory.has(transaction)) revealSelectedMetadata(editor.view);
     },
@@ -263,17 +272,15 @@ function isAdmonitionKind(value: string): value is AdmonitionKind {
 }
 
 const numericFields = ['level', 'start', 'colspan', 'rowspan'] as const;
-const optionalFields = ['language', 'type'] as const;
 type Alignment = 'left' | 'center' | 'right';
 function isAlignment(value: string): value is Alignment {
   return value === 'left' || value === 'center' || value === 'right';
 }
 type NumericField = typeof numericFields[number];
-type OptionalField = typeof optionalFields[number];
-type InspectorFields = Partial<Record<NumericField, number> & Record<OptionalField, string | null> & { kind: AdmonitionKind; align: Alignment | null; textAlign: Alignment | null }>;
+type InspectorFields = Partial<Record<NumericField, number> & { language: string | null; kind: AdmonitionKind; align: Alignment | null; textAlign: Alignment | null }>;
 
 export function isInspectorField(name: string): name is keyof InspectorFields {
-  return name === 'kind' || name === 'align' || name === 'textAlign' || numericFields.some(key => key === name) || optionalFields.some(key => key === name);
+  return name === 'kind' || name === 'align' || name === 'textAlign' || numericFields.some(key => key === name) || name === 'language';
 }
 
 export function readInspectorFields(form: HTMLElement): InspectorFields {
@@ -285,7 +292,7 @@ export function readInspectorFields(form: HTMLElement): InspectorFields {
     } else if (name === 'align' || name === 'textAlign') {
       if (value === '') fields[name] = null;
       else if (isAlignment(value)) fields[name] = value;
-    } else if (name === 'language' || name === 'type') {
+    } else if (name === 'language') {
       fields[name] = value || null;
     } else if (value.trim()) {
       fields[name] = Number(value);
