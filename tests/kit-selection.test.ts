@@ -179,3 +179,10 @@ it('does not replace a heading or add history when its level is cleared', () => 
     editor.destroy();
   }
 });
+
+it('preserves key-value pairs and sibling metadata when editing tree attributes', () => {
+  const keyValues: [string, string][] = [['lang', 'fr']];
+  const result = withTreeAttributes({ attrs: { keyValues }, task: { mark: 'x' } }, 'new', 'red');
+  expect(result?.attrs?.keyValues).toEqual(keyValues);
+  expect(result?.task.mark).toBe('x');
+});

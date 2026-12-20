@@ -143,7 +143,10 @@ export function createCarveEditor(opts: CarveEditorOptions): Editor {
       },
     },
     onTransaction: ({ editor, transaction }) => {
-      if (isHistoryTransaction(transaction)) revealSelectedMetadata(editor.view);
+      if (!isHistoryTransaction(transaction)) return;
+      const view = editor.view;
+      const active = view.root.activeElement;
+      if (active?.matches('textarea.carve-source') && view.dom.contains(active)) revealSelectedMetadata(view);
     },
     onUpdate: ({ editor }) => {
       opts.onUpdate?.(editorToCarve(editor));
@@ -224,7 +227,7 @@ function sameInspectorFields(previous: ProseMirrorNode, current: ProseMirrorNode
 }
 
 interface TreeMetadata {
-  attrs?: { id?: string; classes?: string[] };
+  attrs?: carve.Attrs;
 }
 
 type AdmonitionKind = carve.AdmonitionNode['kind'];
@@ -324,13 +327,15 @@ export function editorToCarve(editor: Editor): string {
 }
 
 /** A node's kit `carve` attribute with its tree `id` and classes (space-separated) replaced; empty values remove them. */
-export function withTreeAttributes(carve: TreeMetadata | null, id: string, classes: string): TreeMetadata | null {
+export function withTreeAttributes<T extends object>(
+  carve: (T & TreeMetadata) | null, id: string, classes: string,
+): (Omit<T, 'attrs'> & TreeMetadata) | null {
   const treeAttrs = { ...carve?.attrs };
   delete treeAttrs.id;
   delete treeAttrs.classes;
   if (id.trim()) treeAttrs.id = id.trim();
   if (classes.trim()) treeAttrs.classes = classes.trim().split(/\s+/);
-  const next: TreeMetadata = { ...carve };
+  const next = { ...carve } as Omit<T, 'attrs'> & TreeMetadata;
   delete next.attrs;
   if (Object.keys(treeAttrs).length) next.attrs = treeAttrs;
   return Object.keys(next).length ? next : null;
