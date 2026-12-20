@@ -431,6 +431,7 @@ function insertSelectedRecipe(): void {
   }
   dialog.close();
   editor.view.focus();
+  editor.commands.scrollIntoView();
 }
 dialog.querySelector('form')!.addEventListener('submit', event => {
   event.preventDefault();
@@ -543,9 +544,11 @@ inspectorFields.addEventListener('submit', event => {
   if (id && classes) {
     const node = inspectedNode(editor);
     if (node.type.name !== inspectedType) return;
-    attrs.carve = withTreeAttributes(node.attrs.carve, id.value, classes.value);
+    const metadata: InspectorAttributes['carve'] = node.attrs.carve;
+    attrs.carve = withTreeAttributes(metadata ?? null, id.value, classes.value);
   }
   applyInspectedAttributes(editor, attrs);
+  editor.commands.scrollIntoView();
   inspectSelection();
 });
 $('#toggle-inspector').addEventListener('click', () => {
