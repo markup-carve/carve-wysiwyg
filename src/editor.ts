@@ -188,7 +188,7 @@ export function onInspectorUpdate(editor: Editor, refresh: () => void, syncTask:
   editor.on('transaction', ({ transaction }) => {
     if (!transaction.docChanged) return;
     const current = inspectedNode(editor);
-    if (!previous.sameMarkup(current)) refresh();
+    if (!transaction.getMeta('inspectorTaskChange') && !previous.sameMarkup(current)) refresh();
     else syncTask();
     previous = current;
   });
@@ -209,15 +209,18 @@ export function applyInspectedAttributes(editor: Editor, attrs: InspectorAttribu
   if (pos < 0) return;
   const next = { ...node.attrs };
   for (const [name, value] of Object.entries(attrs.fields ?? {})) {
-    if (!Object.hasOwn(node.attrs, name) || name === 'carve') continue;
-    const original = node.attrs[name];
-    const expected = original != null ? typeof original
+    const spec = node.type.spec.attrs?.[name];
+    if (!spec || name === 'carve' || name === 'checked') continue;
+    if (value === null && spec.default !== null) continue;
+    const expected = spec.default ?? node.attrs[name];
+    const kind = expected != null ? typeof expected
       : ['short', 'integral', 'carveTyped'].includes(name) ? 'boolean' : 'string';
-    if (value !== null && typeof value !== expected) continue;
+    if (value !== null && typeof value !== kind) continue;
     if (typeof value === 'number' && !Number.isFinite(value)) continue;
     next[name] = value;
   }
   if (attrs.carve !== undefined) next.carve = attrs.carve;
+  if (node.hasMarkup(node.type, next, node.marks)) return;
   tr.setNodeMarkup(pos, undefined, next);
   if (selection instanceof NodeSelection) tr.setSelection(NodeSelection.create(tr.doc, pos));
   editor.view.dispatch(tr);

@@ -165,3 +165,15 @@ it('rejects invalid scalar edits and keeps metadata separate', () => {
     editor.destroy();
   }
 });
+
+it('does not replace a heading or add history when its level is cleared', () => {
+  const editor = createCarveEditor({ element: document.createElement('div'), content: '= Heading\n' });
+  try {
+    editor.commands.setTextSelection(2);
+    const before = editor.state;
+    applyInspectedAttributes(editor, { fields: { level: null } });
+    expect(editor.state).toBe(before);
+  } finally {
+    editor.destroy();
+  }
+});
