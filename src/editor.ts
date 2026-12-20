@@ -9,7 +9,7 @@
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { isHistoryTransaction } from '@tiptap/pm/history';
 import type { EditorView } from '@tiptap/pm/view';
-import { NodeSelection, Selection } from '@tiptap/pm/state';
+import { NodeSelection, Selection, type Transaction } from '@tiptap/pm/state';
 import { Editor, Extension } from '@tiptap/core';
 import type { Extensions, JSONContent } from '@tiptap/core';
 import * as carve from '@markup-carve/carve';
@@ -133,6 +133,7 @@ function revealSelectedMetadata(view: EditorView): void {
 }
 
 export function createCarveEditor(opts: CarveEditorOptions): Editor {
+  const sourceHistory = new WeakSet<Transaction>();
   const editor = new Editor({
     element: opts.element,
     extensions: EDITOR_EXTENSIONS,
@@ -143,14 +144,16 @@ export function createCarveEditor(opts: CarveEditorOptions): Editor {
       },
     },
     onTransaction: ({ editor, transaction }) => {
-      if (!isHistoryTransaction(transaction)) return;
-      const view = editor.view;
-      const active = view.root.activeElement;
-      if (active?.matches('textarea.carve-source') && view.dom.contains(active)) revealSelectedMetadata(view);
+      if (sourceHistory.has(transaction)) revealSelectedMetadata(editor.view);
     },
     onUpdate: ({ editor }) => {
       opts.onUpdate?.(editorToCarve(editor));
     },
+  });
+  editor.on('beforeTransaction', ({ transaction }) => {
+    if (!isHistoryTransaction(transaction)) return;
+    const active = editor.view.root.activeElement;
+    if (active?.matches('textarea.carve-source') && editor.view.dom.contains(active)) sourceHistory.add(transaction);
   });
   if (opts.content) setCarveDocument(editor, carveToEditorDocument(opts.content));
   return editor;
@@ -301,15 +304,20 @@ export function applyInspectedAttributes(editor: Editor, attrs: InspectorAttribu
     return;
   }
   tr.setNodeMarkup(pos, undefined, next);
-  if (selection instanceof NodeSelection) tr.setSelection(NodeSelection.create(tr.doc, pos));
+  if (selection instanceof NodeSelection) tr.setSelection(NodeSelection.create(tr.doc, selection.from));
   editor.view.dispatch(tr);
   editor.view.focus();
 }
 
 function inspectorTarget(editor: Editor) {
   const selection = editor.state.selection;
-  if (selection instanceof NodeSelection) return { node: selection.node, pos: selection.from };
   const { $from } = selection;
+  if (selection instanceof NodeSelection) {
+    if (selection.node.type.name === 'image' && $from.parent.attrs.carve?.role === 'image') {
+      return { node: $from.parent, pos: $from.before() };
+    }
+    return { node: selection.node, pos: selection.from };
+  }
   for (let depth = $from.depth; depth > 0; depth -= 1) {
     const node = $from.node(depth);
     if (Object.values(node.attrs).some(value => value != null)) return { node, pos: $from.before(depth) };
@@ -328,14 +336,16 @@ export function editorToCarve(editor: Editor): string {
 
 /** A node's kit `carve` attribute with its tree `id` and classes (space-separated) replaced; empty values remove them. */
 export function withTreeAttributes<T extends object>(
-  carve: (T & TreeMetadata) | null, id: string, classes: string,
-): (Omit<T, 'attrs'> & TreeMetadata) | null {
+  carve: T & TreeMetadata, id: string, classes: string,
+): (Omit<T, 'attrs'> & TreeMetadata) | null;
+export function withTreeAttributes(carve: TreeMetadata | null, id: string, classes: string): TreeMetadata | null;
+export function withTreeAttributes(carve: TreeMetadata | null, id: string, classes: string): TreeMetadata | null {
   const treeAttrs = { ...carve?.attrs };
   delete treeAttrs.id;
   delete treeAttrs.classes;
   if (id.trim()) treeAttrs.id = id.trim();
   if (classes.trim()) treeAttrs.classes = classes.trim().split(/\s+/);
-  const next = { ...carve } as Omit<T, 'attrs'> & TreeMetadata;
+  const next: TreeMetadata = { ...carve };
   delete next.attrs;
   if (Object.keys(treeAttrs).length) next.attrs = treeAttrs;
   return Object.keys(next).length ? next : null;

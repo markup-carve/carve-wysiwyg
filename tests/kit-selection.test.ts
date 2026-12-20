@@ -186,3 +186,18 @@ it('preserves key-value pairs and sibling metadata when editing tree attributes'
   expect(result?.attrs?.keyValues).toEqual(keyValues);
   expect(result?.task.mark).toBe('x');
 });
+
+it.each(['', '^ Caption\n'])('edits the image owner and keeps the selected image with caption %s', caption => {
+  const content = '{#figure .red}\n![alt](u)\n' + caption;
+  const editor = createCarveEditor({ element: document.createElement('div'), content });
+  try {
+    editor.commands.setNodeSelection(caption ? 2 : 1);
+    const owner = inspectedNode(editor);
+    expect(owner.attrs.carve.attrs.id).toBe('figure');
+    applyInspectedAttributes(editor, { carve: withTreeAttributes(owner.attrs.carve, 'changed', 'red') });
+    expect(editor.state.selection.from).toBe(caption ? 2 : 1);
+    expect(editorToCarve(editor)).toBe(content.replace('#figure', '#changed'));
+  } finally {
+    editor.destroy();
+  }
+});
