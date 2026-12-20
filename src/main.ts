@@ -473,7 +473,6 @@ taskStateSelect.addEventListener('change', () => {
   if (!task) return;
   const state = taskStateSelect.value;
   editor.chain().focus().command(({ tr }) => {
-    tr.setMeta('inspectorTaskChange', true);
     tr.setNodeMarkup(task.pos, undefined, {
       ...task.node.attrs,
       checked: state === 'x',

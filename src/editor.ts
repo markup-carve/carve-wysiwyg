@@ -6,7 +6,8 @@
  * engine's writer, so divs, titles, attributes, fence info and task states keep
  * their structure after an edit.
  */
-import { NodeSelection } from '@tiptap/pm/state';
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { AllSelection, NodeSelection, Selection } from '@tiptap/pm/state';
 import { Editor, Extension } from '@tiptap/core';
 import type { Extensions, JSONContent } from '@tiptap/core';
 import * as carve from '@markup-carve/carve';
@@ -166,7 +167,12 @@ export function setEditorFrontmatter(editor: Editor, source: string): void {
   const to = first?.type.name === 'carveFrontmatter' ? first.nodeSize : 0;
   if (node) {
     // The kit redirects insertContentAt around selected source nodes. Metadata always targets the head.
-    editor.view.dispatch(editor.state.tr.replaceWith(0, to, editor.schema.nodeFromJSON(node)));
+    const metadata = editor.schema.nodeFromJSON(node);
+    const tr = editor.state.tr.replaceWith(0, to, metadata);
+    if (editor.state.selection instanceof AllSelection) {
+      tr.setSelection(Selection.near(tr.doc.resolve(metadata.nodeSize)));
+    }
+    editor.view.dispatch(tr);
   } else if (to > 0) editor.chain().deleteRange({ from: 0, to }).run();
 }
 
@@ -188,21 +194,36 @@ export function onInspectorUpdate(editor: Editor, refresh: () => void, syncTask:
   editor.on('transaction', ({ transaction }) => {
     if (!transaction.docChanged) return;
     const current = inspectedNode(editor);
-    if (!transaction.getMeta('inspectorTaskChange') && !previous.sameMarkup(current)) refresh();
+    if (!sameInspectorFields(previous, current)) refresh();
     else syncTask();
     previous = current;
   });
+}
+
+function sameInspectorFields(previous: ProseMirrorNode, current: ProseMirrorNode): boolean {
+  if (previous.type !== current.type) return false;
+  const before = previous.attrs.carve?.attrs;
+  const after = current.attrs.carve?.attrs;
+  return before?.id === after?.id && before?.classes?.join(' ') === after?.classes?.join(' ')
+    && Object.keys(current.attrs).every(name => !isInspectorField(name) || previous.attrs[name] === current.attrs[name]);
 }
 
 interface TreeMetadata {
   attrs?: { id?: string; classes?: string[] };
 }
 
+type AdmonitionKind = carve.AdmonitionNode['kind'];
+const admonitionKinds: readonly AdmonitionKind[] = ['note', 'tip', 'warning', 'danger', 'info', 'success', 'example', 'quote'];
+
+function isAdmonitionKind(value: string): value is AdmonitionKind {
+  return admonitionKinds.some(kind => kind === value);
+}
+
 const numericFields = ['level', 'start', 'colspan', 'rowspan'] as const;
 const optionalFields = ['language', 'type', 'align', 'textAlign'] as const;
 type NumericField = typeof numericFields[number];
 type OptionalField = typeof optionalFields[number];
-type InspectorFields = Partial<Record<NumericField, number> & Record<OptionalField, string | null> & { kind: string }>;
+type InspectorFields = Partial<Record<NumericField, number> & Record<OptionalField, string | null> & { kind: AdmonitionKind }>;
 
 export function isInspectorField(name: string): name is keyof InspectorFields {
   return name === 'kind' || numericFields.some(key => key === name) || optionalFields.some(key => key === name);
@@ -213,7 +234,7 @@ export function readInspectorFields(form: HTMLElement): InspectorFields {
   for (const { name, value } of form.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')) {
     if (!isInspectorField(name)) continue;
     if (name === 'kind') {
-      if (value) fields.kind = value;
+      if (isAdmonitionKind(value)) fields.kind = value;
     } else if (name === 'language' || name === 'type' || name === 'align' || name === 'textAlign') {
       fields[name] = value || null;
     } else if (value.trim()) {
@@ -238,7 +259,9 @@ export function applyInspectedAttributes(editor: Editor, attrs: InspectorAttribu
     if (numericFields.some(key => key === name)) {
       if (typeof value !== 'number' || !Number.isSafeInteger(value)) continue;
       if (name !== 'start' && value < 1 || name === 'level' && value > 6) continue;
-    } else if (value !== null && typeof value !== 'string' || name === 'kind' && !value) continue;
+    } else if (name === 'kind') {
+      if (typeof value !== 'string' || !isAdmonitionKind(value)) continue;
+    } else if (value !== null && typeof value !== 'string') continue;
     next[name] = value;
   }
   if (attrs.carve !== undefined) next.carve = attrs.carve;

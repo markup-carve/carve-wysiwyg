@@ -14,3 +14,15 @@ it('replaces selected frontmatter without duplicating metadata or changing the b
     editor.destroy();
   }
 });
+
+it('collapses a whole-document selection after adding metadata', () => {
+  const editor = createCarveEditor({ element: document.createElement('div'), content: 'Body\n' });
+  try {
+    editor.commands.selectAll();
+    setEditorFrontmatter(editor, '---\ntitle: New\n---\n');
+    expect(editor.state.selection.empty).toBe(true);
+    expect(editorToCarve(editor)).toContain('Body');
+  } finally {
+    editor.destroy();
+  }
+});
