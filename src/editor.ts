@@ -198,9 +198,34 @@ interface TreeMetadata {
   attrs?: { id?: string; classes?: string[] };
 }
 
+const numericFields = ['level', 'start', 'colspan', 'rowspan'] as const;
+const optionalFields = ['language', 'type', 'align', 'textAlign'] as const;
+type NumericField = typeof numericFields[number];
+type OptionalField = typeof optionalFields[number];
+type InspectorFields = Partial<Record<NumericField, number> & Record<OptionalField, string | null> & { kind: string }>;
+
+export function isInspectorField(name: string): name is keyof InspectorFields {
+  return name === 'kind' || numericFields.some(key => key === name) || optionalFields.some(key => key === name);
+}
+
+export function readInspectorFields(form: HTMLElement): InspectorFields {
+  const fields: InspectorFields = {};
+  for (const { name, value } of form.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')) {
+    if (!isInspectorField(name)) continue;
+    if (name === 'kind') {
+      if (value) fields.kind = value;
+    } else if (name === 'language' || name === 'type' || name === 'align' || name === 'textAlign') {
+      fields[name] = value || null;
+    } else if (value.trim()) {
+      fields[name] = Number(value);
+    }
+  }
+  return fields;
+}
+
 export interface InspectorAttributes {
   carve?: TreeMetadata | null;
-  fields?: Record<string, string | number | boolean | null>;
+  fields?: InspectorFields;
 }
 
 export function applyInspectedAttributes(editor: Editor, attrs: InspectorAttributes): void {
@@ -209,18 +234,18 @@ export function applyInspectedAttributes(editor: Editor, attrs: InspectorAttribu
   if (pos < 0) return;
   const next = { ...node.attrs };
   for (const [name, value] of Object.entries(attrs.fields ?? {})) {
-    const spec = node.type.spec.attrs?.[name];
-    if (!spec || name === 'carve' || name === 'checked') continue;
-    if (value === null && spec.default !== null) continue;
-    const expected = spec.default ?? node.attrs[name];
-    const kind = expected != null ? typeof expected
-      : ['short', 'integral', 'carveTyped'].includes(name) ? 'boolean' : 'string';
-    if (value !== null && typeof value !== kind) continue;
-    if (typeof value === 'number' && !Number.isFinite(value)) continue;
+    if (!isInspectorField(name) || !Object.hasOwn(node.attrs, name)) continue;
+    if (numericFields.some(key => key === name)) {
+      if (typeof value !== 'number' || !Number.isSafeInteger(value)) continue;
+      if (name !== 'start' && value < 1 || name === 'level' && value > 6) continue;
+    } else if (value !== null && typeof value !== 'string' || name === 'kind' && !value) continue;
     next[name] = value;
   }
   if (attrs.carve !== undefined) next.carve = attrs.carve;
-  if (node.hasMarkup(node.type, next, node.marks)) return;
+  if (node.hasMarkup(node.type, next, node.marks)) {
+    editor.view.focus();
+    return;
+  }
   tr.setNodeMarkup(pos, undefined, next);
   if (selection instanceof NodeSelection) tr.setSelection(NodeSelection.create(tr.doc, pos));
   editor.view.dispatch(tr);

@@ -159,6 +159,7 @@ it('rejects invalid scalar edits and keeps metadata separate', () => {
   try {
     editor.commands.setTextSelection(2);
     const original = inspectedNode(editor).attrs;
+    // @ts-expect-error Invalid payloads must be rejected both by TypeScript and at runtime.
     applyInspectedAttributes(editor, { fields: { carve: 'invalid', level: 'false', missing: true } });
     expect(inspectedNode(editor).attrs).toEqual(original);
   } finally {
@@ -171,6 +172,7 @@ it('does not replace a heading or add history when its level is cleared', () => 
   try {
     editor.commands.setTextSelection(2);
     const before = editor.state;
+    // @ts-expect-error Invalid payloads must be rejected both by TypeScript and at runtime.
     applyInspectedAttributes(editor, { fields: { level: null } });
     expect(editor.state).toBe(before);
   } finally {
