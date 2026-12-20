@@ -7,6 +7,8 @@
  * their structure after an edit.
  */
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { isHistoryTransaction } from '@tiptap/pm/history';
+import type { EditorView } from '@tiptap/pm/view';
 import { NodeSelection, Selection } from '@tiptap/pm/state';
 import { Editor, Extension } from '@tiptap/core';
 import type { Extensions, JSONContent } from '@tiptap/core';
@@ -121,22 +123,27 @@ export function htmlToCarve(html: string): string {
 /** The source each editor was loaded from: an unedited document writes it back byte for byte. */
 const loaded = new WeakMap<Editor, string>();
 
+function revealSelectedMetadata(view: EditorView): void {
+  const selection = view.state.selection;
+  if (!(selection instanceof NodeSelection) || selection.node.type.name !== 'carveFrontmatter') return;
+  const card = view.nodeDOM(selection.from);
+  if (card instanceof HTMLElement) {
+    card.querySelector<HTMLButtonElement>('.carve-frontmatter-summary[aria-expanded="false"]')?.click();
+  }
+}
+
 export function createCarveEditor(opts: CarveEditorOptions): Editor {
   const editor = new Editor({
     element: opts.element,
     extensions: EDITOR_EXTENSIONS,
     editorProps: {
       handleKeyDown(view, event) {
-        const selection = view.state.selection;
-        if (event.key === 'Enter' && selection instanceof NodeSelection
-          && selection.node.type.name === 'carveFrontmatter') {
-          const card = view.nodeDOM(selection.from);
-          if (card instanceof HTMLElement) {
-            card.querySelector<HTMLButtonElement>('.carve-frontmatter-summary[aria-expanded="false"]')?.click();
-          }
-        }
+        if (event.key === 'Enter') revealSelectedMetadata(view);
         return false;
       },
+    },
+    onTransaction: ({ editor, transaction }) => {
+      if (isHistoryTransaction(transaction)) revealSelectedMetadata(editor.view);
     },
     onUpdate: ({ editor }) => {
       opts.onUpdate?.(editorToCarve(editor));
@@ -169,7 +176,8 @@ export function setEditorFrontmatter(editor: Editor, source: string): void {
     // The kit redirects insertContentAt around selected source nodes. Metadata always targets the head.
     const metadata = editor.schema.nodeFromJSON(node);
     const tr = editor.state.tr.replaceWith(0, to, metadata);
-    tr.setSelection(Selection.near(tr.doc.resolve(metadata.nodeSize)));
+    const caret = Selection.findFrom(tr.doc.resolve(metadata.nodeSize), 1, true);
+    tr.setSelection(caret ?? NodeSelection.create(tr.doc, 0));
     editor.view.dispatch(tr);
   } else if (to > 0) editor.chain().deleteRange({ from: 0, to }).run();
 }
@@ -227,13 +235,17 @@ function isAdmonitionKind(value: string): value is AdmonitionKind {
 }
 
 const numericFields = ['level', 'start', 'colspan', 'rowspan'] as const;
-const optionalFields = ['language', 'type', 'align', 'textAlign'] as const;
+const optionalFields = ['language', 'type'] as const;
+type Alignment = 'left' | 'center' | 'right';
+function isAlignment(value: string): value is Alignment {
+  return value === 'left' || value === 'center' || value === 'right';
+}
 type NumericField = typeof numericFields[number];
 type OptionalField = typeof optionalFields[number];
-type InspectorFields = Partial<Record<NumericField, number> & Record<OptionalField, string | null> & { kind: AdmonitionKind }>;
+type InspectorFields = Partial<Record<NumericField, number> & Record<OptionalField, string | null> & { kind: AdmonitionKind; align: Alignment | null; textAlign: Alignment | null }>;
 
 export function isInspectorField(name: string): name is keyof InspectorFields {
-  return name === 'kind' || numericFields.some(key => key === name) || optionalFields.some(key => key === name);
+  return name === 'kind' || name === 'align' || name === 'textAlign' || numericFields.some(key => key === name) || optionalFields.some(key => key === name);
 }
 
 export function readInspectorFields(form: HTMLElement): InspectorFields {
@@ -242,7 +254,10 @@ export function readInspectorFields(form: HTMLElement): InspectorFields {
     if (!isInspectorField(name)) continue;
     if (name === 'kind') {
       if (isAdmonitionKind(value)) fields.kind = value;
-    } else if (name === 'language' || name === 'type' || name === 'align' || name === 'textAlign') {
+    } else if (name === 'align' || name === 'textAlign') {
+      if (value === '') fields[name] = null;
+      else if (isAlignment(value)) fields[name] = value;
+    } else if (name === 'language' || name === 'type') {
       fields[name] = value || null;
     } else if (value.trim()) {
       fields[name] = Number(value);
@@ -256,6 +271,17 @@ export interface InspectorAttributes {
   fields?: InspectorFields;
 }
 
+function validField(name: keyof InspectorFields, value: string | number | null): boolean {
+  if (numericFields.some(key => key === name)) {
+    if (typeof value !== 'number' || !Number.isSafeInteger(value)) return false;
+    return name === 'start' || (value >= 1 && (name !== 'level' || value <= 6));
+  }
+  if (name === 'kind') return typeof value === 'string' && isAdmonitionKind(value);
+  if (value === null) return true;
+  if (typeof value !== 'string') return false;
+  return name === 'align' || name === 'textAlign' ? isAlignment(value) : true;
+}
+
 export function applyInspectedAttributes(editor: Editor, attrs: InspectorAttributes): void {
   const { selection, tr } = editor.state;
   const { node, pos } = inspectorTarget(editor);
@@ -263,12 +289,7 @@ export function applyInspectedAttributes(editor: Editor, attrs: InspectorAttribu
   const next = { ...node.attrs };
   for (const [name, value] of Object.entries(attrs.fields ?? {})) {
     if (!isInspectorField(name) || !Object.hasOwn(node.attrs, name)) continue;
-    if (numericFields.some(key => key === name)) {
-      if (typeof value !== 'number' || !Number.isSafeInteger(value)) continue;
-      if (name !== 'start' && value < 1 || name === 'level' && value > 6) continue;
-    } else if (name === 'kind') {
-      if (typeof value !== 'string' || !isAdmonitionKind(value)) continue;
-    } else if (value !== null && typeof value !== 'string') continue;
+    if (!validField(name, value)) continue;
     next[name] = value;
   }
   if (attrs.carve !== undefined) next.carve = attrs.carve;

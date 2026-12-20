@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { createCarveEditor, editorToCarve, setEditorFrontmatter } from '../src/editor';
+import { createCarveEditor, editorToCarve, insertCarve, setEditorFrontmatter } from '../src/editor';
 
 it('replaces selected frontmatter without duplicating metadata or changing the body', () => {
   const editor = createCarveEditor({
@@ -35,6 +35,17 @@ it('collapses a dragged text range when inserting metadata', () => {
     expect(editor.state.selection.empty).toBe(true);
     editor.commands.insertContent('New ');
     expect(editorToCarve(editor)).toContain('New Body');
+  } finally {
+    editor.destroy();
+  }
+});
+
+it('preserves a leading thematic break when inserting another recipe after metadata', () => {
+  const editor = createCarveEditor({ element: document.createElement('div'), content: '***\n' });
+  try {
+    setEditorFrontmatter(editor, '---\ntitle: New\n---\n');
+    expect(insertCarve(editor, 'Next\n')).toBe(true);
+    expect(editorToCarve(editor)).toContain('***');
   } finally {
     editor.destroy();
   }
