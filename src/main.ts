@@ -430,6 +430,7 @@ function insertSelectedRecipe(): void {
     return;
   }
   dialog.close();
+  editor.view.focus();
 }
 dialog.querySelector('form')!.addEventListener('submit', event => {
   event.preventDefault();

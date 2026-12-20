@@ -206,7 +206,7 @@ export function onInspectorUpdate(editor: Editor, refresh: () => void, syncTask:
   editor.on('transaction', ({ transaction }) => {
     if (!transaction.docChanged) return;
     const current = inspectedNode(editor);
-    if (!sameInspectorFields(previous, current)) refresh();
+    if (transaction.getMeta('carveSetContent') || !sameInspectorFields(previous, current)) refresh();
     else syncTask();
     previous = current;
   });

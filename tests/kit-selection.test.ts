@@ -228,3 +228,17 @@ it('targets the admonition for math selected in its title', () => {
     editor.destroy();
   }
 });
+
+it('resets pending edits when new content has identical stored attributes', () => {
+  const content = '{#old .red}\n```=html\n<p>Hello</p>\n```\n';
+  const editor = createCarveEditor({ element: document.createElement('div'), content });
+  try {
+    editor.commands.setNodeSelection(0);
+    let id = 'pending';
+    onInspectorUpdate(editor, () => { id = inspectedNode(editor).attrs.carve.attrs.id; }, () => {});
+    setCarveDocument(editor, carveToEditorDocument(content.replace('Hello', 'World')));
+    expect(id).toBe('old');
+  } finally {
+    editor.destroy();
+  }
+});
