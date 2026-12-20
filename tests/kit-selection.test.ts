@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { createCarveEditor, editorToCarve, inspectedNode, insertCarve, withTreeAttributes } from '../src/editor';
+import { applyInspectedAttributes, createCarveEditor, editorToCarve, inspectedNode, insertCarve, withTreeAttributes } from '../src/editor';
 
 it('reports rejected block insertion in a title', () => {
   const content = '::: tip "abc"\ntext\n:::\n';
@@ -20,7 +20,7 @@ it('inspects the selected raw block inside a div', () => {
     editor.commands.setNodeSelection(1);
     const node = inspectedNode(editor);
     expect(node.type.name).toBe('carveRawBlock');
-    editor.commands.updateAttributes(node.type.name, { carve: withTreeAttributes(node.attrs.carve, 'new', 'test') });
+    applyInspectedAttributes(editor, { carve: withTreeAttributes(node.attrs.carve, 'new', 'test') });
     expect(editorToCarve(editor)).toBe(content.replace('#inner .old', '#new .test'));
   } finally {
     editor.destroy();
@@ -36,6 +36,37 @@ it('reveals the frontmatter source on Enter', () => {
     expect(summary?.getAttribute('aria-expanded')).toBe('false');
     editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     expect(summary?.getAttribute('aria-expanded')).toBe('true');
+  } finally {
+    editor.destroy();
+  }
+});
+
+it('changes only the selected div when the same node type is nested', () => {
+  const content = '{#outer}\n:::: div\n{#inner}\n::: div\nBody\n:::\n::::\n';
+  const editor = createCarveEditor({ element: document.createElement('div'), content });
+  try {
+    editor.commands.setNodeSelection(0);
+    const outer = inspectedNode(editor);
+    expect(outer.firstChild?.type.name).toBe('carveDiv');
+    applyInspectedAttributes(editor, { carve: withTreeAttributes(outer.attrs.carve, 'changed', '') });
+    expect(editor.state.doc.firstChild?.attrs.carve.attrs.id).toBe('changed');
+    expect(editor.state.doc.firstChild?.firstChild?.attrs.carve.attrs.id).toBe('inner');
+  } finally {
+    editor.destroy();
+  }
+});
+
+it('expands only the selected metadata card', () => {
+  const element = document.createElement('div');
+  const content = '---\ntitle: First\n---\n\nBody\n\n---yaml\ntitle: Second\n---\n';
+  const editor = createCarveEditor({ element, content });
+  try {
+    const doc = editor.state.doc;
+    editor.commands.setNodeSelection(doc.child(0).nodeSize + doc.child(1).nodeSize);
+    expect(inspectedNode(editor).type.name).toBe('carveFrontmatter');
+    editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    const cards = element.querySelectorAll('.carve-frontmatter-summary');
+    expect(Array.from(cards, card => card.getAttribute('aria-expanded'))).toEqual(['false', 'true']);
   } finally {
     editor.destroy();
   }

@@ -21,7 +21,7 @@ import carveHighlight from '@markup-carve/carve-grammars/highlightjs/carve.js';
 import { csv, tsv } from '@markup-carve/carve-grammars/highlightjs/delimited.js';
 import { applyLanguageDiff } from '@markup-carve/carve-grammars/diff';
 import { lint } from '@markup-carve/carve';
-import { canonicalCarve, carveToEditorDocument, createCarveEditor, editorToCarve, insertCarve, inspectedNode, setCarveDocument, setEditorFrontmatter, toggleOrderedList, withTreeAttributes } from './editor';
+import { applyInspectedAttributes, canonicalCarve, carveToEditorDocument, createCarveEditor, editorToCarve, insertCarve, inspectedNode, setCarveDocument, setEditorFrontmatter, toggleOrderedList, withTreeAttributes } from './editor';
 import { carveCommentCount, carveHeadingTargets, carveToHtmlRaw, DIAGRAM_LANGUAGES } from './carve-import';
 import { AUTHORING_RECIPES, lineDiff, recipeById } from './authoring';
 import { SAMPLE } from './sample';
@@ -487,7 +487,7 @@ function inspectSelection(): void {
   $('#inspector-help').textContent = `Editing ${inspectedType}. Empty values remove optional attributes.`;
   const entries = Object.entries(node.attrs).filter(([name, value]) =>
     !(name === 'value' && node.type.isAtom)
-      && !['carveSource', 'carveFingerprint', 'carveSourceLayout', 'carveProjectedSource'].includes(name)
+      && !['carve', 'carveSource', 'carveFingerprint', 'carveSourceLayout', 'carveProjectedSource'].includes(name)
       && !['carveAttrOrder', 'carveKeyValues', 'items', 'carveTaskState'].includes(name)
       && (value == null || ['string', 'number', 'boolean'].includes(typeof value)),
   );
@@ -552,7 +552,7 @@ inspectorFields.addEventListener('submit', event => {
   inspectorFields.querySelectorAll<HTMLSelectElement>('select').forEach(select => {
     attrs[select.name] = select.value || null;
   });
-  editor.chain().focus().updateAttributes(inspectedType, attrs).run();
+  applyInspectedAttributes(editor, attrs);
   inspectSelection();
 });
 $('#toggle-inspector').addEventListener('click', () => {

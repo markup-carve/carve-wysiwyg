@@ -6,6 +6,7 @@
  * engine's writer, so divs, titles, attributes, fence info and task states keep
  * their structure after an edit.
  */
+import type { Attrs } from '@tiptap/pm/model';
 import { NodeSelection } from '@tiptap/pm/state';
 import { Editor, Extension } from '@tiptap/core';
 import type { Extensions, JSONContent } from '@tiptap/core';
@@ -130,7 +131,8 @@ export function createCarveEditor(opts: CarveEditorOptions): Editor {
           const selection = view.state.selection;
           if (event.key === 'Enter' && event.target === view.dom && selection instanceof NodeSelection
             && selection.node.type.name === 'carveFrontmatter') {
-            view.dom.querySelector<HTMLButtonElement>('.carve-frontmatter-summary[aria-expanded="false"]')?.click();
+            const card = view.nodeDOM(selection.from);
+            if (card instanceof HTMLElement) card.querySelector<HTMLButtonElement>('.carve-frontmatter-summary[aria-expanded="false"]')?.click();
           }
           return false;
         },
@@ -175,6 +177,15 @@ export function insertCarve(editor: Editor, source: string): boolean {
   const before = editor.state.doc;
   editor.chain().focus().insertContent(content).run();
   return editor.state.doc !== before;
+}
+
+export function applyInspectedAttributes(editor: Editor, attrs: Attrs): void {
+  const { selection, tr } = editor.state;
+  if (selection instanceof NodeSelection) {
+    editor.view.dispatch(tr.setNodeMarkup(selection.from, undefined, { ...selection.node.attrs, ...attrs }));
+  } else {
+    editor.chain().focus().updateAttributes(inspectedNode(editor).type.name, attrs).run();
+  }
 }
 
 export function inspectedNode(editor: Editor) {
