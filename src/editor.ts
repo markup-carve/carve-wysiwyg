@@ -274,7 +274,7 @@ export function readInspectorFields(form: HTMLElement): InspectorFields {
 }
 
 export interface InspectorAttributes {
-  carve?: TreeMetadata | null;
+  tree?: { id: string; classes: string };
   fields?: InspectorFields;
 }
 
@@ -298,7 +298,9 @@ export function applyInspectedAttributes(editor: Editor, attrs: InspectorAttribu
     if (!isInspectorField(name)) return;
     if (!Object.hasOwn(node.attrs, name) || !validField(name, value)) delete fields[name];
   }
-  const next = { ...node.attrs, ...fields, ...(attrs.carve === undefined ? {} : { carve: attrs.carve }) };
+  const metadata: TreeMetadata | null = node.attrs.carve;
+  const tree = attrs.tree ? { carve: withTreeAttributes(metadata, attrs.tree.id, attrs.tree.classes) } : {};
+  const next = { ...node.attrs, ...fields, ...tree };
   if (node.hasMarkup(node.type, next, node.marks)) {
     editor.view.focus();
     return;

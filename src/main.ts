@@ -22,7 +22,7 @@ import carveHighlight from '@markup-carve/carve-grammars/highlightjs/carve.js';
 import { csv, tsv } from '@markup-carve/carve-grammars/highlightjs/delimited.js';
 import { applyLanguageDiff } from '@markup-carve/carve-grammars/diff';
 import { lint } from '@markup-carve/carve';
-import { type InspectorAttributes, applyInspectedAttributes, canonicalCarve, carveToEditorDocument, createCarveEditor, editorToCarve, insertCarve, inspectedNode, inspectorTreeFields, isInspectorField, onInspectorUpdate, readInspectorFields, setCarveDocument, setEditorFrontmatter, toggleOrderedList, withTreeAttributes } from './editor';
+import { type InspectorAttributes, applyInspectedAttributes, canonicalCarve, carveToEditorDocument, createCarveEditor, editorToCarve, insertCarve, inspectedNode, inspectorTreeFields, isInspectorField, onInspectorUpdate, readInspectorFields, setCarveDocument, setEditorFrontmatter, toggleOrderedList } from './editor';
 import { carveCommentCount, carveHeadingTargets, carveToHtmlRaw, DIAGRAM_LANGUAGES } from './carve-import';
 import { AUTHORING_RECIPES, lineDiff, recipeById } from './authoring';
 import { SAMPLE } from './sample';
@@ -295,6 +295,7 @@ function editableSource(source: string): string {
 
 // Rich structure palette --------------------------------------------------
 const dialog = $('#insert-dialog') as HTMLDialogElement;
+const recipeError = dialog.querySelector<HTMLElement>('#recipe-error')!;
 const recipeList = $('#recipe-list');
 const recipeEditor = $('#recipe-editor');
 const recipeFields = $('#recipe-fields');
@@ -309,7 +310,7 @@ function recipeValues(): Record<string, string> {
 }
 
 function updateRecipePreview(): void {
-  $('#recipe-error').textContent = '';
+  recipeError.textContent = '';
   const recipe = recipeById(selectedRecipeId);
   if (recipe) recipePreview.value = editableSource(recipe.source(recipeValues()));
 }
@@ -424,7 +425,7 @@ function insertSelectedRecipe(): void {
     // A document has one front matter: the recipe replaces it rather than inserting a second.
     setEditorFrontmatter(editor, source);
   } else if (!insertCarve(editor, source)) {
-    const error = $('#recipe-error');
+    const error = recipeError;
     error.textContent = 'Cannot insert here. Copy your input before choosing another position.';
     error.scrollIntoView({ block: 'nearest' });
     return;
@@ -544,8 +545,7 @@ inspectorFields.addEventListener('submit', event => {
   if (id && classes) {
     const node = inspectedNode(editor);
     if (node.type.name !== inspectedType) return;
-    const metadata: InspectorAttributes['carve'] = node.attrs.carve;
-    attrs.carve = withTreeAttributes(metadata ?? null, id.value, classes.value);
+    attrs.tree = { id: id.value, classes: classes.value };
   }
   applyInspectedAttributes(editor, attrs);
   editor.commands.scrollIntoView();

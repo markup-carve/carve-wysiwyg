@@ -21,7 +21,7 @@ it('inspects the selected raw block inside a div', () => {
     editor.commands.setNodeSelection(1);
     const node = inspectedNode(editor);
     expect(node.type.name).toBe('carveRawBlock');
-    applyInspectedAttributes(editor, { carve: withTreeAttributes(node.attrs.carve, 'new', 'test') });
+    applyInspectedAttributes(editor, { tree: { id: 'new', classes: 'test' } });
     expect(editorToCarve(editor)).toBe(content.replace('#inner .old', '#new .test'));
   } finally {
     editor.destroy();
@@ -49,7 +49,7 @@ it('changes only the selected div when the same node type is nested', () => {
     editor.commands.setNodeSelection(0);
     const outer = inspectedNode(editor);
     expect(outer.firstChild?.type.name).toBe('carveDiv');
-    applyInspectedAttributes(editor, { carve: withTreeAttributes(outer.attrs.carve, 'changed', '') });
+    applyInspectedAttributes(editor, { tree: { id: 'changed', classes: '' } });
     expect(editor.state.doc.firstChild?.attrs.carve.attrs.id).toBe('changed');
     expect(editor.state.doc.firstChild?.firstChild?.attrs.carve.attrs.id).toBe('inner');
   } finally {
@@ -79,8 +79,7 @@ it('keeps the edited node selected for a second attribute change', () => {
   try {
     editor.commands.setNodeSelection(0);
     for (const id of ['first', 'second']) {
-      const target = inspectedNode(editor);
-      applyInspectedAttributes(editor, { carve: withTreeAttributes(target.attrs.carve, id, '') });
+      applyInspectedAttributes(editor, { tree: { id, classes: '' } });
       expect(inspectedNode(editor)).toBe(editor.state.doc.firstChild);
       expect(inspectedNode(editor).attrs.carve.attrs.id).toBe(id);
     }
@@ -97,12 +96,12 @@ it('reads the restored class after undo before changing the selected raw block I
     editor.view.dispatch(closeHistory(editor.state.tr));
     let displayed = inspectedNode(editor);
     onInspectorUpdate(editor, () => { displayed = inspectedNode(editor); }, () => {});
-    applyInspectedAttributes(editor, { carve: withTreeAttributes(displayed.attrs.carve, 'old', 'changed') });
+    applyInspectedAttributes(editor, { tree: { id: 'old', classes: 'changed' } });
     expect(editor.commands.undo()).toBe(true);
     const restored = displayed;
     expect(restored.attrs.carve.attrs.classes).toEqual(['red']);
     applyInspectedAttributes(editor, {
-      carve: withTreeAttributes(restored.attrs.carve, 'new', restored.attrs.carve.attrs.classes.join(' ')),
+      tree: { id: 'new', classes: restored.attrs.carve.attrs.classes.join(' ') },
     });
     expect(editorToCarve(editor)).toBe(content.replace('#old', '#new'));
   } finally {
@@ -144,7 +143,7 @@ it('edits only the inspected paragraph and refreshes its class on undo', () => {
     editor.view.dispatch(closeHistory(editor.state.tr));
     let displayed = inspectedNode(editor);
     onInspectorUpdate(editor, () => { displayed = inspectedNode(editor); }, () => {});
-    applyInspectedAttributes(editor, { carve: withTreeAttributes(displayed.attrs.carve, 'new', 'changed') });
+    applyInspectedAttributes(editor, { tree: { id: 'new', classes: 'changed' } });
     expect(editorToCarve(editor)).toBe(content.replace('#one .red', '#new .changed'));
     expect(displayed.attrs.carve.attrs.classes).toEqual(['changed']);
     expect(editor.commands.undo()).toBe(true);
@@ -194,7 +193,7 @@ it.each(['', '^ Caption\n'])('edits the image owner and keeps the selected image
     editor.commands.setNodeSelection(caption ? 2 : 1);
     const owner = inspectedNode(editor);
     expect(owner.attrs.carve.attrs.id).toBe('figure');
-    applyInspectedAttributes(editor, { carve: withTreeAttributes(owner.attrs.carve, 'changed', 'red') });
+    applyInspectedAttributes(editor, { tree: { id: 'changed', classes: 'red' } });
     expect(editor.state.selection.from).toBe(caption ? 2 : 1);
     expect(editorToCarve(editor)).toBe(content.replace('#figure', '#changed'));
   } finally {
@@ -207,8 +206,7 @@ it('edits the block ID of selected display math', () => {
   const editor = createCarveEditor({ element: document.createElement('div'), content });
   try {
     editor.commands.setNodeSelection(1);
-    const owner = inspectedNode(editor);
-    applyInspectedAttributes(editor, { carve: withTreeAttributes(owner.attrs.carve, 'changed', '') });
+    applyInspectedAttributes(editor, { tree: { id: 'changed', classes: '' } });
     expect(editorToCarve(editor)).toBe(content.replace('#eq', '#changed'));
   } finally {
     editor.destroy();
@@ -222,7 +220,7 @@ it('targets the admonition for math selected in its title', () => {
     editor.commands.setNodeSelection(2);
     const owner = inspectedNode(editor);
     expect(owner.type.name).toBe('carveAdmonition');
-    applyInspectedAttributes(editor, { carve: withTreeAttributes(owner.attrs.carve, 'changed', '') });
+    applyInspectedAttributes(editor, { tree: { id: 'changed', classes: '' } });
     expect(editorToCarve(editor)).toContain('#changed');
   } finally {
     editor.destroy();
