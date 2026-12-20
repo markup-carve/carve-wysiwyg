@@ -6,7 +6,6 @@
  * engine's writer, so divs, titles, attributes, fence info and task states keep
  * their structure after an edit.
  */
-import type { Attrs } from '@tiptap/pm/model';
 import { NodeSelection } from '@tiptap/pm/state';
 import { Editor, Extension } from '@tiptap/core';
 import type { Extensions, JSONContent } from '@tiptap/core';
@@ -126,16 +125,16 @@ export function createCarveEditor(opts: CarveEditorOptions): Editor {
     element: opts.element,
     extensions: EDITOR_EXTENSIONS,
     editorProps: {
-      handleDOMEvents: {
-        keydown(view, event) {
-          const selection = view.state.selection;
-          if (event.key === 'Enter' && event.target === view.dom && selection instanceof NodeSelection
-            && selection.node.type.name === 'carveFrontmatter') {
-            const card = view.nodeDOM(selection.from);
-            if (card instanceof HTMLElement) card.querySelector<HTMLButtonElement>('.carve-frontmatter-summary[aria-expanded="false"]')?.click();
+      handleKeyDown(view, event) {
+        const selection = view.state.selection;
+        if (event.key === 'Enter' && selection instanceof NodeSelection
+          && selection.node.type.name === 'carveFrontmatter') {
+          const card = view.nodeDOM(selection.from);
+          if (card instanceof HTMLElement) {
+            card.querySelector<HTMLButtonElement>('.carve-frontmatter-summary[aria-expanded="false"]')?.click();
           }
-          return false;
-        },
+        }
+        return false;
       },
     },
     onUpdate: ({ editor }) => {
@@ -182,13 +181,17 @@ export function insertCarve(editor: Editor, source: string): boolean {
 // Undo can change attributes without moving the selection.
 export function onInspectorUpdate(editor: Editor, refresh: () => void, syncTask: () => void): void {
   editor.on('selectionUpdate', refresh);
-  editor.on('update', () => {
-    if (editor.state.selection instanceof NodeSelection) refresh();
+  editor.on('transaction', ({ transaction }) => {
+    if (!transaction.docChanged) return;
+    if (editor.state.selection instanceof NodeSelection || transaction.getMeta('preventUpdate')) refresh();
     else syncTask();
   });
 }
 
-export function applyInspectedAttributes(editor: Editor, attrs: Attrs): void {
+type TreeMetadata = ReturnType<typeof withTreeAttributes>;
+export type InspectorAttributes = Record<string, string | number | boolean | TreeMetadata> & { carve?: TreeMetadata };
+
+export function applyInspectedAttributes(editor: Editor, attrs: InspectorAttributes): void {
   const { selection, tr } = editor.state;
   if (selection instanceof NodeSelection) {
     tr.setNodeMarkup(selection.from, undefined, { ...selection.node.attrs, ...attrs });

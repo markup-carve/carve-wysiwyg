@@ -1,6 +1,6 @@
 import { closeHistory } from '@tiptap/pm/history';
 import { expect, it } from 'vitest';
-import { applyInspectedAttributes, createCarveEditor, editorToCarve, inspectedNode, insertCarve, onInspectorUpdate, withTreeAttributes } from '../src/editor';
+import { carveToEditorDocument, setCarveDocument, applyInspectedAttributes, createCarveEditor, editorToCarve, inspectedNode, insertCarve, onInspectorUpdate, withTreeAttributes } from '../src/editor';
 
 it('reports rejected block insertion in a title', () => {
   const content = '::: tip "abc"\ntext\n:::\n';
@@ -105,6 +105,32 @@ it('reads the restored class after undo before changing the selected raw block I
       carve: withTreeAttributes(restored.attrs.carve, 'new', restored.attrs.carve.attrs.classes.join(' ')),
     });
     expect(editorToCarve(editor)).toBe(content.replace('#old', '#new'));
+  } finally {
+    editor.destroy();
+  }
+});
+
+it('refreshes the selected block on a silent document load', () => {
+  const content = '{#old .red}\n```=html\n<p>Hello</p>\n```\n';
+  const editor = createCarveEditor({ element: document.createElement('div'), content });
+  try {
+    editor.commands.setNodeSelection(0);
+    let displayed = inspectedNode(editor);
+    onInspectorUpdate(editor, () => { displayed = inspectedNode(editor); }, () => {});
+    setCarveDocument(editor, carveToEditorDocument(content.replace('.red', '.blue')));
+    expect(displayed.attrs.carve.attrs.classes).toEqual(['blue']);
+  } finally {
+    editor.destroy();
+  }
+});
+
+it('reveals metadata for a synthetic Enter command', () => {
+  const element = document.createElement('div');
+  const editor = createCarveEditor({ element, content: '---\ntitle: Old\n---\n\nBody\n' });
+  try {
+    editor.commands.setNodeSelection(0);
+    editor.commands.keyboardShortcut('Enter');
+    expect(element.querySelector('.carve-frontmatter-summary')?.getAttribute('aria-expanded')).toBe('true');
   } finally {
     editor.destroy();
   }
