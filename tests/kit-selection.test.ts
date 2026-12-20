@@ -240,3 +240,17 @@ it('resets pending edits when new content has identical stored attributes', () =
     editor.destroy();
   }
 });
+
+it('reveals the next panel when leaving a raw field with the arrow key', () => {
+  const element = document.createElement('div');
+  const content = ':::: tabs\n::: tab "One"\n```=html\n<p>Hello</p>\n```\n:::\n\n::: tab "Two"\nBody\n:::\n::::\n';
+  const editor = createCarveEditor({ element, content });
+  try {
+    const source = element.querySelector<HTMLTextAreaElement>('textarea.carve-source')!;
+    source.setSelectionRange(source.value.length, source.value.length);
+    source.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(element.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain('Two');
+  } finally {
+    editor.destroy();
+  }
+});

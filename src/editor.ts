@@ -125,8 +125,9 @@ const loaded = new WeakMap<Editor, string>();
 
 function revealSourcePanels(view: EditorView): void {
   const selection = view.state.selection;
-  if (!(selection instanceof NodeSelection)) return;
-  let child = view.nodeDOM(selection.from);
+  let child = selection instanceof NodeSelection
+    ? view.nodeDOM(selection.from)
+    : view.domAtPos(selection.head).node;
   while (child && child !== view.dom) {
     const parent = child.parentElement;
     const container = parent?.parentElement;
@@ -161,10 +162,10 @@ export function createCarveEditor(opts: CarveEditorOptions): Editor {
       },
     },
     onTransaction: ({ editor, transaction }) => {
-      if (sourceHistory.has(transaction)) {
+      if (transaction.selectionSet && transaction.scrolledIntoView || isHistoryTransaction(transaction)) {
         revealSourcePanels(editor.view);
-        revealSelectedMetadata(editor.view);
       }
+      if (sourceHistory.has(transaction)) revealSelectedMetadata(editor.view);
     },
     onUpdate: ({ editor }) => {
       opts.onUpdate?.(editorToCarve(editor));
