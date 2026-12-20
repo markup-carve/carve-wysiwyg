@@ -14,6 +14,7 @@ import '@markup-carve/carve-grammars/shiki/table-tokens.css';
 import 'katex/dist/katex.min.css';
 import './style.css';
 import { Editor } from '@tiptap/core';
+import { NodeSelection } from '@tiptap/pm/state';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import hljs from 'highlight.js/lib/common';
 import katex from 'katex';
@@ -485,9 +486,9 @@ function inspectSelection(): void {
   inspectedType = node.type.name;
   inspectorFields.replaceChildren();
   $('#inspector-help').textContent = `Editing ${inspectedType}. Empty values remove optional attributes.`;
-  const entries = Object.entries(node.attrs).filter(([name, value]) =>
-    !(name === 'value' && node.type.isAtom)
-      && !['carve', 'carveSource', 'carveFingerprint', 'carveSourceLayout', 'carveProjectedSource'].includes(name)
+  // Selected atoms can carry source or derived fields that a generic input cannot round-trip.
+  const entries = editor.state.selection instanceof NodeSelection ? [] : Object.entries(node.attrs).filter(([name, value]) =>
+    !['carve', 'carveSource', 'carveFingerprint', 'carveSourceLayout', 'carveProjectedSource'].includes(name)
       && !['carveAttrOrder', 'carveKeyValues', 'items', 'carveTaskState'].includes(name)
       && (value == null || ['string', 'number', 'boolean'].includes(typeof value)),
   );

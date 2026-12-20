@@ -71,3 +71,19 @@ it('expands only the selected metadata card', () => {
     editor.destroy();
   }
 });
+
+it('keeps the edited node selected for a second attribute change', () => {
+  const content = '{#outer}\n:::: div\n{#inner}\n::: div\nBody\n:::\n::::\n';
+  const editor = createCarveEditor({ element: document.createElement('div'), content });
+  try {
+    editor.commands.setNodeSelection(0);
+    for (const id of ['first', 'second']) {
+      const target = inspectedNode(editor);
+      applyInspectedAttributes(editor, { carve: withTreeAttributes(target.attrs.carve, id, '') });
+      expect(inspectedNode(editor)).toBe(editor.state.doc.firstChild);
+      expect(inspectedNode(editor).attrs.carve.attrs.id).toBe(id);
+    }
+  } finally {
+    editor.destroy();
+  }
+});

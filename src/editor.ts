@@ -182,7 +182,8 @@ export function insertCarve(editor: Editor, source: string): boolean {
 export function applyInspectedAttributes(editor: Editor, attrs: Attrs): void {
   const { selection, tr } = editor.state;
   if (selection instanceof NodeSelection) {
-    editor.view.dispatch(tr.setNodeMarkup(selection.from, undefined, { ...selection.node.attrs, ...attrs }));
+    tr.setNodeMarkup(selection.from, undefined, { ...selection.node.attrs, ...attrs });
+    editor.view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, selection.from)));
   } else {
     editor.chain().focus().updateAttributes(inspectedNode(editor).type.name, attrs).run();
   }
