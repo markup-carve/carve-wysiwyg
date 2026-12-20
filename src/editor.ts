@@ -207,7 +207,16 @@ export function applyInspectedAttributes(editor: Editor, attrs: InspectorAttribu
   const { selection, tr } = editor.state;
   const { node, pos } = inspectorTarget(editor);
   if (pos < 0) return;
-  const next = { ...node.attrs, ...attrs.fields };
+  const next = { ...node.attrs };
+  for (const [name, value] of Object.entries(attrs.fields ?? {})) {
+    if (!Object.hasOwn(node.attrs, name) || name === 'carve') continue;
+    const original = node.attrs[name];
+    const expected = original != null ? typeof original
+      : ['short', 'integral', 'carveTyped'].includes(name) ? 'boolean' : 'string';
+    if (value !== null && typeof value !== expected) continue;
+    if (typeof value === 'number' && !Number.isFinite(value)) continue;
+    next[name] = value;
+  }
   if (attrs.carve !== undefined) next.carve = attrs.carve;
   tr.setNodeMarkup(pos, undefined, next);
   if (selection instanceof NodeSelection) tr.setSelection(NodeSelection.create(tr.doc, pos));

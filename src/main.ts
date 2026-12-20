@@ -309,6 +309,7 @@ function recipeValues(): Record<string, string> {
 }
 
 function updateRecipePreview(): void {
+  $('#recipe-error').textContent = '';
   const recipe = recipeById(selectedRecipeId);
   if (recipe) recipePreview.value = editableSource(recipe.source(recipeValues()));
 }
@@ -423,7 +424,9 @@ function insertSelectedRecipe(): void {
     // A document has one front matter: the recipe replaces it rather than inserting a second.
     setEditorFrontmatter(editor, source);
   } else if (!insertCarve(editor, source)) {
-    $('#recipe-description').textContent = 'Cannot insert here. Copy your input before choosing another position.';
+    const error = $('#recipe-error');
+    error.textContent = 'Cannot insert here. Copy your input before choosing another position.';
+    error.scrollIntoView({ block: 'nearest' });
     return;
   }
   dialog.close();

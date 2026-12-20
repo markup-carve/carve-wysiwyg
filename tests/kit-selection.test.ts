@@ -153,3 +153,15 @@ it('edits only the inspected paragraph and refreshes its class on undo', () => {
     editor.destroy();
   }
 });
+
+it('rejects invalid scalar edits and keeps metadata separate', () => {
+  const editor = createCarveEditor({ element: document.createElement('div'), content: '= Heading\n' });
+  try {
+    editor.commands.setTextSelection(2);
+    const original = inspectedNode(editor).attrs;
+    applyInspectedAttributes(editor, { fields: { carve: 'invalid', level: 'false', missing: true } });
+    expect(inspectedNode(editor).attrs).toEqual(original);
+  } finally {
+    editor.destroy();
+  }
+});

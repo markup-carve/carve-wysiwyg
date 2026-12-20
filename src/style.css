@@ -475,8 +475,8 @@ dialog::backdrop { background: rgba(0, 0, 0, .72); }
 :root[data-theme="light"] .editor-surface .ProseMirror .critic-comment::after {
   color: #805000;
 }
-.editor-surface.comments-hidden .ProseMirror pre[data-carve-comment],
-.editor-surface.comments-hidden .ProseMirror pre[data-carve-type="comment"],
+.editor-surface.comments-hidden .ProseMirror pre[data-carve-comment]:not(.ProseMirror-selectednode),
+.editor-surface.comments-hidden .ProseMirror pre[data-carve-type="comment"]:not(.ProseMirror-selectednode),
 .editor-surface.comments-hidden .ProseMirror span.carve-inline-comment,
 .editor-surface.comments-hidden .ProseMirror span.carve-inline-critic-comment,
 .editor-surface.comments-hidden .ProseMirror span[data-carve-comment-inline],
