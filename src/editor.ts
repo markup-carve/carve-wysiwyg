@@ -179,6 +179,15 @@ export function insertCarve(editor: Editor, source: string): boolean {
   return editor.state.doc !== before;
 }
 
+// Undo can change attributes without moving the selection.
+export function onInspectorUpdate(editor: Editor, refresh: () => void, syncTask: () => void): void {
+  editor.on('selectionUpdate', refresh);
+  editor.on('update', () => {
+    if (editor.state.selection instanceof NodeSelection) refresh();
+    else syncTask();
+  });
+}
+
 export function applyInspectedAttributes(editor: Editor, attrs: Attrs): void {
   const { selection, tr } = editor.state;
   if (selection instanceof NodeSelection) {

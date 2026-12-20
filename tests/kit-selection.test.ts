@@ -1,5 +1,6 @@
+import { closeHistory } from '@tiptap/pm/history';
 import { expect, it } from 'vitest';
-import { applyInspectedAttributes, createCarveEditor, editorToCarve, inspectedNode, insertCarve, withTreeAttributes } from '../src/editor';
+import { applyInspectedAttributes, createCarveEditor, editorToCarve, inspectedNode, insertCarve, onInspectorUpdate, withTreeAttributes } from '../src/editor';
 
 it('reports rejected block insertion in a title', () => {
   const content = '::: tip "abc"\ntext\n:::\n';
@@ -83,6 +84,27 @@ it('keeps the edited node selected for a second attribute change', () => {
       expect(inspectedNode(editor)).toBe(editor.state.doc.firstChild);
       expect(inspectedNode(editor).attrs.carve.attrs.id).toBe(id);
     }
+  } finally {
+    editor.destroy();
+  }
+});
+
+it('reads the restored class after undo before changing the selected raw block ID', () => {
+  const content = '{#old .red}\n```=html\n<p>Hello</p>\n```\n';
+  const editor = createCarveEditor({ element: document.createElement('div'), content });
+  try {
+    editor.commands.setNodeSelection(0);
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    let displayed = inspectedNode(editor);
+    onInspectorUpdate(editor, () => { displayed = inspectedNode(editor); }, () => {});
+    applyInspectedAttributes(editor, { carve: withTreeAttributes(displayed.attrs.carve, 'old', 'changed') });
+    expect(editor.commands.undo()).toBe(true);
+    const restored = displayed;
+    expect(restored.attrs.carve.attrs.classes).toEqual(['red']);
+    applyInspectedAttributes(editor, {
+      carve: withTreeAttributes(restored.attrs.carve, 'new', restored.attrs.carve.attrs.classes.join(' ')),
+    });
+    expect(editorToCarve(editor)).toBe(content.replace('#old', '#new'));
   } finally {
     editor.destroy();
   }

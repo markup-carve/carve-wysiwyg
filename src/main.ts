@@ -22,7 +22,7 @@ import carveHighlight from '@markup-carve/carve-grammars/highlightjs/carve.js';
 import { csv, tsv } from '@markup-carve/carve-grammars/highlightjs/delimited.js';
 import { applyLanguageDiff } from '@markup-carve/carve-grammars/diff';
 import { lint } from '@markup-carve/carve';
-import { applyInspectedAttributes, canonicalCarve, carveToEditorDocument, createCarveEditor, editorToCarve, insertCarve, inspectedNode, setCarveDocument, setEditorFrontmatter, toggleOrderedList, withTreeAttributes } from './editor';
+import { applyInspectedAttributes, canonicalCarve, carveToEditorDocument, createCarveEditor, editorToCarve, insertCarve, inspectedNode, onInspectorUpdate, setCarveDocument, setEditorFrontmatter, toggleOrderedList, withTreeAttributes } from './editor';
 import { carveCommentCount, carveHeadingTargets, carveToHtmlRaw, DIAGRAM_LANGUAGES } from './carve-import';
 import { AUTHORING_RECIPES, lineDiff, recipeById } from './authoring';
 import { SAMPLE } from './sample';
@@ -578,8 +578,10 @@ inspector.addEventListener('keydown', event => {
     closeInspector();
   }
 });
-editor.on('selectionUpdate', () => { if (!inspector.hidden) inspectSelection(); });
-editor.on('update', () => { if (!inspector.hidden) syncTaskState(); });
+onInspectorUpdate(editor,
+  () => { if (!inspector.hidden) inspectSelection(); },
+  () => { if (!inspector.hidden) syncTaskState(); },
+);
 
 // Toolbar wiring -----------------------------------------------------------
 const toolbarActions: Record<string, () => void> = {
