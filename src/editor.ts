@@ -123,6 +123,23 @@ export function htmlToCarve(html: string): string {
 /** The source each editor was loaded from: an unedited document writes it back byte for byte. */
 const loaded = new WeakMap<Editor, string>();
 
+function revealSourcePanels(view: EditorView): void {
+  const selection = view.state.selection;
+  if (!(selection instanceof NodeSelection)) return;
+  let child = view.nodeDOM(selection.from);
+  while (child && child !== view.dom) {
+    const parent = child.parentElement;
+    const container = parent?.parentElement;
+    if (parent && container?.hasAttribute('data-active-child') && container.lastElementChild === parent) {
+      const tabs = container.querySelectorAll<HTMLElement>(':scope > [role="tablist"] [role="tab"]');
+      const offset = Number(container.dataset.activeChild) - Number(container.dataset.active);
+      const index = Array.from(parent.children).findIndex(element => element === child) - offset;
+      if (tabs[index]?.getAttribute('aria-selected') === 'false') tabs[index].click();
+    }
+    child = parent;
+  }
+}
+
 function revealSelectedMetadata(view: EditorView): void {
   const selection = view.state.selection;
   if (!(selection instanceof NodeSelection) || selection.node.type.name !== 'carveFrontmatter') return;
@@ -144,7 +161,10 @@ export function createCarveEditor(opts: CarveEditorOptions): Editor {
       },
     },
     onTransaction: ({ editor, transaction }) => {
-      if (sourceHistory.has(transaction)) revealSelectedMetadata(editor.view);
+      if (sourceHistory.has(transaction)) {
+        revealSourcePanels(editor.view);
+        revealSelectedMetadata(editor.view);
+      }
     },
     onUpdate: ({ editor }) => {
       opts.onUpdate?.(editorToCarve(editor));

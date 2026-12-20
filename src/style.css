@@ -477,8 +477,8 @@ dialog::backdrop { background: rgba(0, 0, 0, .72); }
 }
 .editor-surface .ProseMirror-hideselection :is(input, textarea):focus { caret-color: var(--text); }
 .editor-surface .ProseMirror-hideselection :is(input, textarea):focus::selection { color: HighlightText; background: Highlight; }
-.editor-surface.comments-hidden .ProseMirror pre[data-carve-comment]:not(.ProseMirror-selectednode),
-.editor-surface.comments-hidden .ProseMirror pre[data-carve-type="comment"]:not(.ProseMirror-selectednode),
+.editor-surface.comments-hidden .ProseMirror pre[data-carve-comment]:not(.ProseMirror:focus-within .ProseMirror-selectednode),
+.editor-surface.comments-hidden .ProseMirror pre[data-carve-type="comment"]:not(.ProseMirror:focus-within .ProseMirror-selectednode),
 .editor-surface.comments-hidden .ProseMirror span.carve-inline-comment,
 .editor-surface.comments-hidden .ProseMirror span.carve-inline-critic-comment,
 .editor-surface.comments-hidden .ProseMirror span[data-carve-comment-inline],

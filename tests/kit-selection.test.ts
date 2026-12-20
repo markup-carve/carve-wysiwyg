@@ -1,6 +1,6 @@
 import { closeHistory } from '@tiptap/pm/history';
 import { expect, it } from 'vitest';
-import { carveToEditorDocument, setCarveDocument, applyInspectedAttributes, createCarveEditor, editorToCarve, inspectedNode, insertCarve, onInspectorUpdate, withTreeAttributes } from '../src/editor';
+import { carveToEditorDocument, setCarveDocument, applyInspectedAttributes, createCarveEditor, editorToCarve, inspectedNode, inspectorTreeFields, insertCarve, onInspectorUpdate, withTreeAttributes } from '../src/editor';
 
 it('reports rejected block insertion in a title', () => {
   const content = '::: tip "abc"\ntext\n:::\n';
@@ -81,7 +81,7 @@ it('keeps the edited node selected for a second attribute change', () => {
     for (const id of ['first', 'second']) {
       applyInspectedAttributes(editor, { tree: { id, classes: '' } });
       expect(inspectedNode(editor)).toBe(editor.state.doc.firstChild);
-      expect(inspectedNode(editor).attrs.carve.attrs.id).toBe(id);
+      expect(inspectorTreeFields(inspectedNode(editor)).id).toBe(id);
     }
   } finally {
     editor.destroy();
@@ -99,9 +99,9 @@ it('reads the restored class after undo before changing the selected raw block I
     applyInspectedAttributes(editor, { tree: { id: 'old', classes: 'changed' } });
     expect(editor.commands.undo()).toBe(true);
     const restored = displayed;
-    expect(restored.attrs.carve.attrs.classes).toEqual(['red']);
+    expect(inspectorTreeFields(restored).classes).toBe('red');
     applyInspectedAttributes(editor, {
-      tree: { id: 'new', classes: restored.attrs.carve.attrs.classes.join(' ') },
+      tree: { id: 'new', classes: inspectorTreeFields(restored).classes },
     });
     expect(editorToCarve(editor)).toBe(content.replace('#old', '#new'));
   } finally {
@@ -117,7 +117,7 @@ it('refreshes the selected block on a silent document load', () => {
     let displayed = inspectedNode(editor);
     onInspectorUpdate(editor, () => { displayed = inspectedNode(editor); }, () => {});
     setCarveDocument(editor, carveToEditorDocument(content.replace('.red', '.blue')));
-    expect(displayed.attrs.carve.attrs.classes).toEqual(['blue']);
+    expect(inspectorTreeFields(displayed).classes).toBe('blue');
   } finally {
     editor.destroy();
   }
@@ -145,9 +145,9 @@ it('edits only the inspected paragraph and refreshes its class on undo', () => {
     onInspectorUpdate(editor, () => { displayed = inspectedNode(editor); }, () => {});
     applyInspectedAttributes(editor, { tree: { id: 'new', classes: 'changed' } });
     expect(editorToCarve(editor)).toBe(content.replace('#one .red', '#new .changed'));
-    expect(displayed.attrs.carve.attrs.classes).toEqual(['changed']);
+    expect(inspectorTreeFields(displayed).classes).toBe('changed');
     expect(editor.commands.undo()).toBe(true);
-    expect(displayed.attrs.carve.attrs.classes).toEqual(['red']);
+    expect(inspectorTreeFields(displayed).classes).toBe('red');
   } finally {
     editor.destroy();
   }
@@ -192,7 +192,7 @@ it.each(['', '^ Caption\n'])('edits the image owner and keeps the selected image
   try {
     editor.commands.setNodeSelection(caption ? 2 : 1);
     const owner = inspectedNode(editor);
-    expect(owner.attrs.carve.attrs.id).toBe('figure');
+    expect(inspectorTreeFields(owner).id).toBe('figure');
     applyInspectedAttributes(editor, { tree: { id: 'changed', classes: 'red' } });
     expect(editor.state.selection.from).toBe(caption ? 2 : 1);
     expect(editorToCarve(editor)).toBe(content.replace('#figure', '#changed'));
@@ -233,7 +233,7 @@ it('resets pending edits when new content has identical stored attributes', () =
   try {
     editor.commands.setNodeSelection(0);
     let id = 'pending';
-    onInspectorUpdate(editor, () => { id = inspectedNode(editor).attrs.carve.attrs.id; }, () => {});
+    onInspectorUpdate(editor, () => { id = inspectorTreeFields(inspectedNode(editor)).id; }, () => {});
     setCarveDocument(editor, carveToEditorDocument(content.replace('Hello', 'World')));
     expect(id).toBe('old');
   } finally {
