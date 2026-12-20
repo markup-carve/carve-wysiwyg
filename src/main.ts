@@ -490,12 +490,12 @@ function inspectSelection(): void {
   inspectorFields.replaceChildren();
   $('#inspector-help').textContent = `Editing ${inspectedType}. Empty values remove optional attributes.`;
   // Selected atoms can carry source or derived fields that a generic input cannot round-trip.
-  const entries = editor.state.selection instanceof NodeSelection ? []
+  const direct = editor.state.selection instanceof NodeSelection && !editor.state.selection.node.isInline;
+  const entries = direct ? []
     : Object.entries(node.attrs).filter(([name]) => isInspectorField(name));
   // The kit keeps a node's `{#id .class}` in the tree attributes of its `carve` attribute.
   const treeAttrs = inspectorTreeFields(node);
-  const supportsTreeAttrs = !(editor.state.selection instanceof NodeSelection)
-    || editor.state.selection.node.isInline || ['carveRawBlock', 'carveDiv'].includes(node.type.name);
+  const supportsTreeAttrs = !direct || ['carveRawBlock', 'carveDiv'].includes(node.type.name);
   if (supportsTreeAttrs && 'carve' in node.attrs) {
     entries.unshift(['carve:class', treeAttrs.classes], ['carve:id', treeAttrs.id]);
   }

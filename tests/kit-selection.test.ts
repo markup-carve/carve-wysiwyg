@@ -214,3 +214,17 @@ it('edits the block ID of selected display math', () => {
     editor.destroy();
   }
 });
+
+it('targets the admonition for math selected in its title', () => {
+  const content = '{#old}\n::: tip "$`x`"\nBody\n:::\n';
+  const editor = createCarveEditor({ element: document.createElement('div'), content });
+  try {
+    editor.commands.setNodeSelection(2);
+    const owner = inspectedNode(editor);
+    expect(owner.type.name).toBe('carveAdmonition');
+    applyInspectedAttributes(editor, { carve: withTreeAttributes(owner.attrs.carve, 'changed', '') });
+    expect(editorToCarve(editor)).toContain('#changed');
+  } finally {
+    editor.destroy();
+  }
+});

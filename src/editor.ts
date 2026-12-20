@@ -292,13 +292,12 @@ export function applyInspectedAttributes(editor: Editor, attrs: InspectorAttribu
   const { selection, tr } = editor.state;
   const { node, pos } = inspectorTarget(editor);
   if (pos < 0) return;
-  const next = { ...node.attrs };
-  for (const [name, value] of Object.entries(attrs.fields ?? {})) {
-    if (!isInspectorField(name) || !Object.hasOwn(node.attrs, name)) continue;
-    if (!validField(name, value)) continue;
-    next[name] = value;
+  const fields: InspectorFields = { ...attrs.fields };
+  for (const [name, value] of Object.entries(fields)) {
+    if (!isInspectorField(name)) return;
+    if (!Object.hasOwn(node.attrs, name) || !validField(name, value)) delete fields[name];
   }
-  if (attrs.carve !== undefined) next.carve = attrs.carve;
+  const next = { ...node.attrs, ...fields, ...(attrs.carve === undefined ? {} : { carve: attrs.carve }) };
   if (node.hasMarkup(node.type, next, node.marks)) {
     editor.view.focus();
     return;
@@ -312,15 +311,13 @@ export function applyInspectedAttributes(editor: Editor, attrs: InspectorAttribu
 function inspectorTarget(editor: Editor) {
   const selection = editor.state.selection;
   const { $from } = selection;
-  if (selection instanceof NodeSelection) {
-    if (selection.node.isInline && $from.depth > 0) {
-      return { node: $from.parent, pos: $from.before() };
-    }
+  if (selection instanceof NodeSelection && !selection.node.isInline) {
     return { node: selection.node, pos: selection.from };
   }
   for (let depth = $from.depth; depth > 0; depth -= 1) {
     const node = $from.node(depth);
-    if (Object.values(node.attrs).some(value => value != null)) return { node, pos: $from.before(depth) };
+    if (node.type.name === 'carveTitle') continue;
+    if (node.type.name === 'carveMedia' || Object.values(node.attrs).some(value => value != null)) return { node, pos: $from.before(depth) };
   }
   return { node: $from.parent, pos: $from.depth ? $from.before() : -1 };
 }
