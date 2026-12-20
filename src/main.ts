@@ -495,7 +495,7 @@ function inspectSelection(): void {
   // The kit keeps a node's `{#id .class}` in the tree attributes of its `carve` attribute.
   const treeAttrs = inspectorTreeFields(node);
   const supportsTreeAttrs = !(editor.state.selection instanceof NodeSelection)
-    || ['carveRawBlock', 'carveDiv'].includes(node.type.name) || node.attrs.carve?.role === 'image';
+    || editor.state.selection.node.isInline || ['carveRawBlock', 'carveDiv'].includes(node.type.name);
   if (supportsTreeAttrs && 'carve' in node.attrs) {
     entries.unshift(['carve:class', treeAttrs.classes], ['carve:id', treeAttrs.id]);
   }

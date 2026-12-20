@@ -313,7 +313,7 @@ function inspectorTarget(editor: Editor) {
   const selection = editor.state.selection;
   const { $from } = selection;
   if (selection instanceof NodeSelection) {
-    if (selection.node.type.name === 'image' && $from.parent.attrs.carve?.role === 'image') {
+    if (selection.node.isInline && $from.depth > 0) {
       return { node: $from.parent, pos: $from.before() };
     }
     return { node: selection.node, pos: selection.from };
@@ -335,7 +335,7 @@ export function editorToCarve(editor: Editor): string {
 }
 
 /** A node's kit `carve` attribute with its tree `id` and classes (space-separated) replaced; empty values remove them. */
-export function withTreeAttributes<T extends object>(
+export function withTreeAttributes<T extends Record<string, object | string | number | boolean | null | undefined>>(
   carve: T & TreeMetadata, id: string, classes: string,
 ): (Omit<T, 'attrs'> & TreeMetadata) | null;
 export function withTreeAttributes(carve: TreeMetadata | null, id: string, classes: string): TreeMetadata | null;

@@ -201,3 +201,16 @@ it.each(['', '^ Caption\n'])('edits the image owner and keeps the selected image
     editor.destroy();
   }
 });
+
+it('edits the block ID of selected display math', () => {
+  const content = '{#eq}\n$$`a`\n';
+  const editor = createCarveEditor({ element: document.createElement('div'), content });
+  try {
+    editor.commands.setNodeSelection(1);
+    const owner = inspectedNode(editor);
+    applyInspectedAttributes(editor, { carve: withTreeAttributes(owner.attrs.carve, 'changed', '') });
+    expect(editorToCarve(editor)).toBe(content.replace('#eq', '#changed'));
+  } finally {
+    editor.destroy();
+  }
+});
