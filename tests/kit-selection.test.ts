@@ -135,3 +135,21 @@ it('reveals metadata for a synthetic Enter command', () => {
     editor.destroy();
   }
 });
+
+it('edits only the inspected paragraph and refreshes its class on undo', () => {
+  const content = '{#one .red}\nFirst\n\n{#two .blue}\nSecond\n';
+  const editor = createCarveEditor({ element: document.createElement('div'), content });
+  try {
+    editor.commands.setTextSelection({ from: 2, to: editor.state.doc.content.size - 2 });
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    let displayed = inspectedNode(editor);
+    onInspectorUpdate(editor, () => { displayed = inspectedNode(editor); }, () => {});
+    applyInspectedAttributes(editor, { carve: withTreeAttributes(displayed.attrs.carve, 'new', 'changed') });
+    expect(editorToCarve(editor)).toBe(content.replace('#one .red', '#new .changed'));
+    expect(displayed.attrs.carve.attrs.classes).toEqual(['changed']);
+    expect(editor.commands.undo()).toBe(true);
+    expect(displayed.attrs.carve.attrs.classes).toEqual(['red']);
+  } finally {
+    editor.destroy();
+  }
+});

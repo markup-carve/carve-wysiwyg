@@ -180,37 +180,54 @@ export function insertCarve(editor: Editor, source: string): boolean {
 
 // Undo can change attributes without moving the selection.
 export function onInspectorUpdate(editor: Editor, refresh: () => void, syncTask: () => void): void {
-  editor.on('selectionUpdate', refresh);
+  let previous = inspectedNode(editor);
+  editor.on('selectionUpdate', () => {
+    previous = inspectedNode(editor);
+    refresh();
+  });
   editor.on('transaction', ({ transaction }) => {
     if (!transaction.docChanged) return;
-    if (editor.state.selection instanceof NodeSelection || transaction.getMeta('preventUpdate')) refresh();
+    const current = inspectedNode(editor);
+    if (!previous.sameMarkup(current)) refresh();
     else syncTask();
+    previous = current;
   });
 }
 
-type TreeMetadata = ReturnType<typeof withTreeAttributes>;
-export type InspectorAttributes = Record<string, string | number | boolean | TreeMetadata> & { carve?: TreeMetadata };
+interface TreeMetadata {
+  attrs?: { id?: string; classes?: string[] };
+}
+
+export interface InspectorAttributes {
+  carve?: TreeMetadata | null;
+  fields?: Record<string, string | number | boolean | null>;
+}
 
 export function applyInspectedAttributes(editor: Editor, attrs: InspectorAttributes): void {
   const { selection, tr } = editor.state;
-  if (selection instanceof NodeSelection) {
-    tr.setNodeMarkup(selection.from, undefined, { ...selection.node.attrs, ...attrs });
-    editor.view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, selection.from)));
-    editor.view.focus();
-  } else {
-    editor.chain().focus().updateAttributes(inspectedNode(editor).type.name, attrs).run();
+  const { node, pos } = inspectorTarget(editor);
+  if (pos < 0) return;
+  const next = { ...node.attrs, ...attrs.fields };
+  if (attrs.carve !== undefined) next.carve = attrs.carve;
+  tr.setNodeMarkup(pos, undefined, next);
+  if (selection instanceof NodeSelection) tr.setSelection(NodeSelection.create(tr.doc, pos));
+  editor.view.dispatch(tr);
+  editor.view.focus();
+}
+
+function inspectorTarget(editor: Editor) {
+  const selection = editor.state.selection;
+  if (selection instanceof NodeSelection) return { node: selection.node, pos: selection.from };
+  const { $from } = selection;
+  for (let depth = $from.depth; depth > 0; depth -= 1) {
+    const node = $from.node(depth);
+    if (Object.values(node.attrs).some(value => value != null)) return { node, pos: $from.before(depth) };
   }
+  return { node: $from.parent, pos: $from.depth ? $from.before() : -1 };
 }
 
 export function inspectedNode(editor: Editor) {
-  const selection = editor.state.selection;
-  if (selection instanceof NodeSelection) return selection.node;
-  const { $from } = selection;
-  for (let depth = $from.depth; depth > 0; depth -= 1) {
-    const candidate = $from.node(depth);
-    if (Object.values(candidate.attrs).some(value => value != null)) return candidate;
-  }
-  return $from.parent;
+  return inspectorTarget(editor).node;
 }
 
 /** Serialize the current editor document to Carve markup. */
@@ -219,13 +236,13 @@ export function editorToCarve(editor: Editor): string {
 }
 
 /** A node's kit `carve` attribute with its tree `id` and classes (space-separated) replaced; empty values remove them. */
-export function withTreeAttributes(carve: Record<string, unknown> | null, id: string, classes: string): Record<string, unknown> | null {
-  const treeAttrs = { ...(carve?.attrs as Record<string, unknown> | undefined) };
+export function withTreeAttributes(carve: TreeMetadata | null, id: string, classes: string): TreeMetadata | null {
+  const treeAttrs = { ...carve?.attrs };
   delete treeAttrs.id;
   delete treeAttrs.classes;
   if (id.trim()) treeAttrs.id = id.trim();
   if (classes.trim()) treeAttrs.classes = classes.trim().split(/\s+/);
-  const next: Record<string, unknown> = { ...carve };
+  const next: TreeMetadata = { ...carve };
   delete next.attrs;
   if (Object.keys(treeAttrs).length) next.attrs = treeAttrs;
   return Object.keys(next).length ? next : null;

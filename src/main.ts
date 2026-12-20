@@ -539,7 +539,8 @@ function inspectSelection(): void {
 
 inspectorFields.addEventListener('submit', event => {
   event.preventDefault();
-  const attrs: InspectorAttributes = {};
+  const fields: NonNullable<InspectorAttributes['fields']> = {};
+  const attrs: InspectorAttributes = { fields };
   const id = inspectorFields.querySelector<HTMLInputElement>('input[name="carve:id"]');
   const classes = inspectorFields.querySelector<HTMLInputElement>('input[name="carve:class"]');
   if (id && classes) {
@@ -548,12 +549,12 @@ inspectorFields.addEventListener('submit', event => {
     attrs.carve = withTreeAttributes(node.attrs.carve, id.value, classes.value);
   }
   inspectorFields.querySelectorAll<HTMLInputElement>('input:not([name^="carve:"])').forEach(input => {
-    attrs[input.name] = input.value === '' ? null
+    fields[input.name] = input.value === '' ? null
       : input.dataset.kind === 'boolean' ? input.value === 'true'
       : input.dataset.kind === 'number' ? Number(input.value) : input.value;
   });
   inspectorFields.querySelectorAll<HTMLSelectElement>('select').forEach(select => {
-    attrs[select.name] = select.value || null;
+    fields[select.name] = select.value || null;
   });
   applyInspectedAttributes(editor, attrs);
   inspectSelection();
