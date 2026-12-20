@@ -22,7 +22,7 @@ import carveHighlight from '@markup-carve/carve-grammars/highlightjs/carve.js';
 import { csv, tsv } from '@markup-carve/carve-grammars/highlightjs/delimited.js';
 import { applyLanguageDiff } from '@markup-carve/carve-grammars/diff';
 import { lint } from '@markup-carve/carve';
-import { type InspectorAttributes, applyInspectedAttributes, canonicalCarve, carveToEditorDocument, createCarveEditor, editorToCarve, insertCarve, inspectedNode, isInspectorField, onInspectorUpdate, readInspectorFields, setCarveDocument, setEditorFrontmatter, toggleOrderedList, withTreeAttributes } from './editor';
+import { type InspectorAttributes, applyInspectedAttributes, canonicalCarve, carveToEditorDocument, createCarveEditor, editorToCarve, insertCarve, inspectedNode, inspectorTreeFields, isInspectorField, onInspectorUpdate, readInspectorFields, setCarveDocument, setEditorFrontmatter, toggleOrderedList, withTreeAttributes } from './editor';
 import { carveCommentCount, carveHeadingTargets, carveToHtmlRaw, DIAGRAM_LANGUAGES } from './carve-import';
 import { AUTHORING_RECIPES, lineDiff, recipeById } from './authoring';
 import { SAMPLE } from './sample';
@@ -493,11 +493,11 @@ function inspectSelection(): void {
   const entries = editor.state.selection instanceof NodeSelection ? []
     : Object.entries(node.attrs).filter(([name]) => isInspectorField(name));
   // The kit keeps a node's `{#id .class}` in the tree attributes of its `carve` attribute.
-  const treeAttrs = (node.attrs.carve as { attrs?: { id?: string; classes?: string[] } } | null)?.attrs;
+  const treeAttrs = inspectorTreeFields(node);
   const supportsTreeAttrs = !(editor.state.selection instanceof NodeSelection)
     || ['carveRawBlock', 'carveDiv'].includes(node.type.name);
   if (supportsTreeAttrs && 'carve' in node.attrs) {
-    entries.unshift(['carve:class', treeAttrs?.classes?.join(' ') ?? null], ['carve:id', treeAttrs?.id ?? null]);
+    entries.unshift(['carve:class', treeAttrs.classes], ['carve:id', treeAttrs.id]);
   }
   if (!entries.length) {
     $('#inspector-help').textContent = `${inspectedType} has no editable attributes.`;

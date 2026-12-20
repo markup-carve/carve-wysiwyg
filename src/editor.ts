@@ -7,7 +7,7 @@
  * their structure after an edit.
  */
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
-import { AllSelection, NodeSelection, Selection } from '@tiptap/pm/state';
+import { NodeSelection, Selection } from '@tiptap/pm/state';
 import { Editor, Extension } from '@tiptap/core';
 import type { Extensions, JSONContent } from '@tiptap/core';
 import * as carve from '@markup-carve/carve';
@@ -169,9 +169,7 @@ export function setEditorFrontmatter(editor: Editor, source: string): void {
     // The kit redirects insertContentAt around selected source nodes. Metadata always targets the head.
     const metadata = editor.schema.nodeFromJSON(node);
     const tr = editor.state.tr.replaceWith(0, to, metadata);
-    if (editor.state.selection instanceof AllSelection) {
-      tr.setSelection(Selection.near(tr.doc.resolve(metadata.nodeSize)));
-    }
+    tr.setSelection(Selection.near(tr.doc.resolve(metadata.nodeSize)));
     editor.view.dispatch(tr);
   } else if (to > 0) editor.chain().deleteRange({ from: 0, to }).run();
 }
@@ -200,11 +198,20 @@ export function onInspectorUpdate(editor: Editor, refresh: () => void, syncTask:
   });
 }
 
+export function inspectorTreeFields(node: ProseMirrorNode): { id: string; classes: string } {
+  const metadata: TreeMetadata | null = node.attrs.carve;
+  const { id, classes } = metadata?.attrs ?? {};
+  return {
+    id: typeof id === 'string' ? id : '',
+    classes: Array.isArray(classes) && classes.every(item => typeof item === 'string') ? classes.join(' ') : '',
+  };
+}
+
 function sameInspectorFields(previous: ProseMirrorNode, current: ProseMirrorNode): boolean {
   if (previous.type !== current.type) return false;
-  const before = previous.attrs.carve?.attrs;
-  const after = current.attrs.carve?.attrs;
-  return before?.id === after?.id && before?.classes?.join(' ') === after?.classes?.join(' ')
+  const before = inspectorTreeFields(previous);
+  const after = inspectorTreeFields(current);
+  return before.id === after.id && before.classes === after.classes
     && Object.keys(current.attrs).every(name => !isInspectorField(name) || previous.attrs[name] === current.attrs[name]);
 }
 

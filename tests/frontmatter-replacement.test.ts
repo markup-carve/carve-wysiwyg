@@ -26,3 +26,16 @@ it('collapses a whole-document selection after adding metadata', () => {
     editor.destroy();
   }
 });
+
+it('collapses a dragged text range when inserting metadata', () => {
+  const editor = createCarveEditor({ element: document.createElement('div'), content: 'Body\n' });
+  try {
+    editor.commands.setTextSelection({ from: 1, to: 5 });
+    setEditorFrontmatter(editor, '---\ntitle: New\n---\n');
+    expect(editor.state.selection.empty).toBe(true);
+    editor.commands.insertContent('New ');
+    expect(editorToCarve(editor)).toContain('New Body');
+  } finally {
+    editor.destroy();
+  }
+});
