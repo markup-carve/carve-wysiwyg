@@ -184,6 +184,7 @@ export function applyInspectedAttributes(editor: Editor, attrs: Attrs): void {
   if (selection instanceof NodeSelection) {
     tr.setNodeMarkup(selection.from, undefined, { ...selection.node.attrs, ...attrs });
     editor.view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, selection.from)));
+    editor.view.focus();
   } else {
     editor.chain().focus().updateAttributes(inspectedNode(editor).type.name, attrs).run();
   }
