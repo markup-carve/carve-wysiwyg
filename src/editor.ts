@@ -150,8 +150,10 @@ export function setEditorFrontmatter(editor: Editor, source: string): void {
   const doc = editor.state.doc;
   const first = doc.firstChild;
   const to = first?.type.name === 'carveFrontmatter' ? first.nodeSize : 0;
-  if (node) editor.chain().insertContentAt({ from: 0, to }, node).run();
-  else if (to > 0) editor.chain().deleteRange({ from: 0, to }).run();
+  if (node) {
+    // The kit redirects insertContentAt around selected source nodes. Metadata always targets the head.
+    editor.view.dispatch(editor.state.tr.replaceWith(0, to, editor.schema.nodeFromJSON(node)));
+  } else if (to > 0) editor.chain().deleteRange({ from: 0, to }).run();
 }
 
 /** Insert the blocks of Carve `source` at the selection. */
