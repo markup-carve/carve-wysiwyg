@@ -11,10 +11,10 @@ HTML previews. No installation or account is required.
 
 It is built from the markup-carve org's own assets:
 
-- **carve-js** (`@markup-carve/carve`, Carve 0.2.2) is the reference
+- **carve-js** (`@markup-carve/carve`, Carve 0.2.3) is the reference
   parser/renderer and writer. It parses the document the editor loads, writes
   the edited tree back to Carve, and renders the preview pane.
-- **carve-grammars** 0.2.5 supplies the Carve 0.2 Tiptap editor kit (`./tiptap`), the
+- **carve-grammars** 0.2.9 supplies the Carve 0.2 Tiptap editor kit (`./tiptap`), the
   Carve, CSV and TSV highlighters and the diff styles; see
   [round-trip behavior](docs/round-trip.md).
 

@@ -6,6 +6,10 @@
  * engine's writer, so divs, titles, attributes, fence info and task states keep
  * their structure after an edit.
  */
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { isHistoryTransaction } from '@tiptap/pm/history';
+import type { EditorView } from '@tiptap/pm/view';
+import { NodeSelection, TextSelection, type Transaction } from '@tiptap/pm/state';
 import { Editor, Extension } from '@tiptap/core';
 import type { Extensions, JSONContent } from '@tiptap/core';
 import * as carve from '@markup-carve/carve';
@@ -119,13 +123,67 @@ export function htmlToCarve(html: string): string {
 /** The source each editor was loaded from: an unedited document writes it back byte for byte. */
 const loaded = new WeakMap<Editor, string>();
 
+function revealSourcePanels(view: EditorView): boolean {
+  let switched = false;
+  const selection = view.state.selection;
+  let child = selection instanceof NodeSelection
+    ? view.nodeDOM(selection.from)
+    : view.domAtPos(selection.head).node;
+  while (child && child !== view.dom) {
+    const parent = child.parentElement;
+    const container = parent?.parentElement;
+    if (parent && container?.hasAttribute('data-active-child') && container.lastElementChild === parent) {
+      const tabs = container.querySelectorAll<HTMLElement>(':scope > [role="tablist"] [role="tab"]');
+      const offset = Number(container.dataset.activeChild) - Number(container.dataset.active);
+      const index = Array.from(parent.children).findIndex(element => element === child) - offset;
+      if (tabs[index]?.getAttribute('aria-selected') === 'false') {
+        tabs[index].click();
+        switched = true;
+      }
+    }
+    child = parent;
+  }
+  return switched;
+}
+
+function revealSelectedMetadata(view: EditorView): void {
+  const selection = view.state.selection;
+  if (!(selection instanceof NodeSelection) || selection.node.type.name !== 'carveFrontmatter') return;
+  const card = view.nodeDOM(selection.from);
+  if (card instanceof HTMLElement) {
+    card.querySelector<HTMLButtonElement>('.carve-frontmatter-summary[aria-expanded="false"]')?.click();
+  }
+}
+
 export function createCarveEditor(opts: CarveEditorOptions): Editor {
+  const sourceHistory = new WeakSet<Transaction>();
   const editor = new Editor({
     element: opts.element,
     extensions: EDITOR_EXTENSIONS,
+    editorProps: {
+      handleKeyDown(view, event) {
+        if (event.key === 'Enter') revealSelectedMetadata(view);
+        return false;
+      },
+    },
+    onTransaction: ({ editor, transaction }) => {
+      if (transaction.selectionSet && transaction.scrolledIntoView || isHistoryTransaction(transaction)) {
+        if (revealSourcePanels(editor.view)) {
+          queueMicrotask(() => {
+            if (!editor.isDestroyed) editor.commands.scrollIntoView();
+          });
+        }
+      }
+      if (sourceHistory.has(transaction)) revealSelectedMetadata(editor.view);
+    },
     onUpdate: ({ editor }) => {
       opts.onUpdate?.(editorToCarve(editor));
     },
+  });
+  editor.on('beforeTransaction', ({ transaction }) => {
+    if (!isHistoryTransaction(transaction)) return;
+    const active = editor.view.root.activeElement;
+    if (active?.matches('textarea.carve-source') && editor.view.dom.contains(active)) sourceHistory.add(transaction);
   });
   if (opts.content) setCarveDocument(editor, carveToEditorDocument(opts.content));
   return editor;
@@ -150,14 +208,153 @@ export function setEditorFrontmatter(editor: Editor, source: string): void {
   const doc = editor.state.doc;
   const first = doc.firstChild;
   const to = first?.type.name === 'carveFrontmatter' ? first.nodeSize : 0;
-  if (node) editor.chain().insertContentAt({ from: 0, to }, node).run();
-  else if (to > 0) editor.chain().deleteRange({ from: 0, to }).run();
+  if (node) {
+    // The kit redirects insertContentAt around selected source nodes. Metadata always targets the head.
+    const metadata = editor.schema.nodeFromJSON(node);
+    const tr = editor.state.tr.replaceWith(0, to, metadata);
+    // Descending into a container can put the caret in a hidden panel.
+    const caret = tr.doc.maybeChild(1)?.isTextblock ? TextSelection.create(tr.doc, metadata.nodeSize + 1) : null;
+    tr.setSelection(caret ?? NodeSelection.create(tr.doc, 0));
+    editor.view.dispatch(tr);
+  } else if (to > 0) editor.chain().deleteRange({ from: 0, to }).run();
 }
 
 /** Insert the blocks of Carve `source` at the selection. */
 export function insertCarve(editor: Editor, source: string): boolean {
   const content = carveToEditorDocument(source).content.content ?? [];
-  return editor.chain().focus().insertContent(content).run();
+  const before = editor.state.doc;
+  editor.chain().focus().insertContent(content).run();
+  return editor.state.doc !== before;
+}
+
+// Undo can change attributes without moving the selection.
+export function onInspectorUpdate(editor: Editor, refresh: () => void, syncTask: () => void): void {
+  let previous = inspectedNode(editor);
+  editor.on('selectionUpdate', () => {
+    previous = inspectedNode(editor);
+    refresh();
+  });
+  editor.on('transaction', ({ transaction }) => {
+    if (!transaction.docChanged) return;
+    const current = inspectedNode(editor);
+    if (transaction.getMeta('carveSetContent') || !sameInspectorFields(previous, current)) refresh();
+    else syncTask();
+    previous = current;
+  });
+}
+
+export function inspectorTreeFields(node: ProseMirrorNode): { id: string; classes: string } {
+  const metadata: TreeMetadata | null = node.attrs.carve;
+  const { id, classes } = metadata?.attrs ?? {};
+  return {
+    id: typeof id === 'string' ? id : '',
+    classes: Array.isArray(classes) && classes.every(item => typeof item === 'string') ? classes.join(' ') : '',
+  };
+}
+
+function sameInspectorFields(previous: ProseMirrorNode, current: ProseMirrorNode): boolean {
+  if (previous.type !== current.type) return false;
+  const before = inspectorTreeFields(previous);
+  const after = inspectorTreeFields(current);
+  return before.id === after.id && before.classes === after.classes
+    && Object.keys(current.attrs).every(name => !isInspectorField(name) || previous.attrs[name] === current.attrs[name]);
+}
+
+interface TreeMetadata {
+  attrs?: carve.Attrs;
+}
+
+type AdmonitionKind = carve.AdmonitionNode['kind'];
+const admonitionKinds: readonly AdmonitionKind[] = ['note', 'tip', 'warning', 'danger', 'info', 'success', 'example', 'quote'];
+
+function isAdmonitionKind(value: string): value is AdmonitionKind {
+  return admonitionKinds.some(kind => kind === value);
+}
+
+const numericFields = ['level', 'start', 'colspan', 'rowspan'] as const;
+type Alignment = 'left' | 'center' | 'right';
+function isAlignment(value: string): value is Alignment {
+  return value === 'left' || value === 'center' || value === 'right';
+}
+type NumericField = typeof numericFields[number];
+type InspectorFields = Partial<Record<NumericField, number> & { language: string | null; kind: AdmonitionKind; align: Alignment | null; textAlign: Alignment | null }>;
+
+export function isInspectorField(name: string): name is keyof InspectorFields {
+  return name === 'kind' || name === 'align' || name === 'textAlign' || numericFields.some(key => key === name) || name === 'language';
+}
+
+export function readInspectorFields(form: HTMLElement): InspectorFields {
+  const fields: InspectorFields = {};
+  for (const { name, value } of form.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')) {
+    if (!isInspectorField(name)) continue;
+    if (name === 'kind') {
+      if (isAdmonitionKind(value)) fields.kind = value;
+    } else if (name === 'align' || name === 'textAlign') {
+      if (value === '') fields[name] = null;
+      else if (isAlignment(value)) fields[name] = value;
+    } else if (name === 'language') {
+      fields[name] = value || null;
+    } else if (value.trim()) {
+      fields[name] = Number(value);
+    }
+  }
+  return fields;
+}
+
+export interface InspectorAttributes {
+  tree?: { id: string; classes: string };
+  fields?: InspectorFields;
+}
+
+function validField(name: keyof InspectorFields, value: string | number | null): boolean {
+  if (numericFields.some(key => key === name)) {
+    if (typeof value !== 'number' || !Number.isSafeInteger(value)) return false;
+    return name === 'start' || (value >= 1 && (name !== 'level' || value <= 6));
+  }
+  if (name === 'kind') return typeof value === 'string' && isAdmonitionKind(value);
+  if (value === null) return true;
+  if (typeof value !== 'string') return false;
+  return name === 'align' || name === 'textAlign' ? isAlignment(value) : true;
+}
+
+export function applyInspectedAttributes(editor: Editor, attrs: InspectorAttributes): void {
+  const { selection, tr } = editor.state;
+  const { node, pos } = inspectorTarget(editor);
+  if (pos < 0) return;
+  const fields: InspectorFields = { ...attrs.fields };
+  for (const [name, value] of Object.entries(fields)) {
+    if (!isInspectorField(name)) return;
+    if (!Object.hasOwn(node.attrs, name) || !validField(name, value)) delete fields[name];
+  }
+  const metadata: TreeMetadata | null = node.attrs.carve;
+  const tree = attrs.tree ? { carve: withTreeAttributes(metadata, attrs.tree.id, attrs.tree.classes) } : {};
+  const next = { ...node.attrs, ...fields, ...tree };
+  if (node.hasMarkup(node.type, next, node.marks)) {
+    editor.view.focus();
+    return;
+  }
+  tr.setNodeMarkup(pos, undefined, next);
+  if (selection instanceof NodeSelection) tr.setSelection(NodeSelection.create(tr.doc, selection.from));
+  editor.view.dispatch(tr);
+  editor.view.focus();
+}
+
+function inspectorTarget(editor: Editor) {
+  const selection = editor.state.selection;
+  const { $from } = selection;
+  if (selection instanceof NodeSelection && !selection.node.isInline) {
+    return { node: selection.node, pos: selection.from };
+  }
+  for (let depth = $from.depth; depth > 0; depth -= 1) {
+    const node = $from.node(depth);
+    if (node.type.name === 'carveTitle') continue;
+    if (node.type.name === 'carveMedia' || Object.values(node.attrs).some(value => value != null)) return { node, pos: $from.before(depth) };
+  }
+  return { node: $from.parent, pos: $from.depth ? $from.before() : -1 };
+}
+
+export function inspectedNode(editor: Editor) {
+  return inspectorTarget(editor).node;
 }
 
 /** Serialize the current editor document to Carve markup. */
@@ -166,13 +363,17 @@ export function editorToCarve(editor: Editor): string {
 }
 
 /** A node's kit `carve` attribute with its tree `id` and classes (space-separated) replaced; empty values remove them. */
-export function withTreeAttributes(carve: Record<string, unknown> | null, id: string, classes: string): Record<string, unknown> | null {
-  const treeAttrs = { ...(carve?.attrs as Record<string, unknown> | undefined) };
+export function withTreeAttributes<T extends Record<string, object | string | number | boolean | null | undefined>>(
+  carve: T & TreeMetadata, id: string, classes: string,
+): (Omit<T, 'attrs'> & TreeMetadata) | null;
+export function withTreeAttributes(carve: TreeMetadata | null, id: string, classes: string): TreeMetadata | null;
+export function withTreeAttributes(carve: TreeMetadata | null, id: string, classes: string): TreeMetadata | null {
+  const treeAttrs = { ...carve?.attrs };
   delete treeAttrs.id;
   delete treeAttrs.classes;
   if (id.trim()) treeAttrs.id = id.trim();
   if (classes.trim()) treeAttrs.classes = classes.trim().split(/\s+/);
-  const next: Record<string, unknown> = { ...carve };
+  const next: TreeMetadata = { ...carve };
   delete next.attrs;
   if (Object.keys(treeAttrs).length) next.attrs = treeAttrs;
   return Object.keys(next).length ? next : null;
