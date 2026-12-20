@@ -6,6 +6,7 @@
  * engine's writer, so divs, titles, attributes, fence info and task states keep
  * their structure after an edit.
  */
+import { NodeSelection } from '@tiptap/pm/state';
 import { Editor, Extension } from '@tiptap/core';
 import type { Extensions, JSONContent } from '@tiptap/core';
 import * as carve from '@markup-carve/carve';
@@ -123,6 +124,18 @@ export function createCarveEditor(opts: CarveEditorOptions): Editor {
   const editor = new Editor({
     element: opts.element,
     extensions: EDITOR_EXTENSIONS,
+    editorProps: {
+      handleDOMEvents: {
+        keydown(view, event) {
+          const selection = view.state.selection;
+          if (event.key === 'Enter' && event.target === view.dom && selection instanceof NodeSelection
+            && selection.node.type.name === 'carveFrontmatter') {
+            view.dom.querySelector<HTMLButtonElement>('.carve-frontmatter-summary[aria-expanded="false"]')?.click();
+          }
+          return false;
+        },
+      },
+    },
     onUpdate: ({ editor }) => {
       opts.onUpdate?.(editorToCarve(editor));
     },
@@ -159,7 +172,20 @@ export function setEditorFrontmatter(editor: Editor, source: string): void {
 /** Insert the blocks of Carve `source` at the selection. */
 export function insertCarve(editor: Editor, source: string): boolean {
   const content = carveToEditorDocument(source).content.content ?? [];
-  return editor.chain().focus().insertContent(content).run();
+  const before = editor.state.doc;
+  editor.chain().focus().insertContent(content).run();
+  return editor.state.doc !== before;
+}
+
+export function inspectedNode(editor: Editor) {
+  const selection = editor.state.selection;
+  if (selection instanceof NodeSelection) return selection.node;
+  const { $from } = selection;
+  for (let depth = $from.depth; depth > 0; depth -= 1) {
+    const candidate = $from.node(depth);
+    if (Object.values(candidate.attrs).some(value => value != null)) return candidate;
+  }
+  return $from.parent;
 }
 
 /** Serialize the current editor document to Carve markup. */

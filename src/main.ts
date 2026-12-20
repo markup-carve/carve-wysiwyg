@@ -21,7 +21,7 @@ import carveHighlight from '@markup-carve/carve-grammars/highlightjs/carve.js';
 import { csv, tsv } from '@markup-carve/carve-grammars/highlightjs/delimited.js';
 import { applyLanguageDiff } from '@markup-carve/carve-grammars/diff';
 import { lint } from '@markup-carve/carve';
-import { canonicalCarve, carveToEditorDocument, createCarveEditor, editorToCarve, insertCarve, setCarveDocument, setEditorFrontmatter, toggleOrderedList, withTreeAttributes } from './editor';
+import { canonicalCarve, carveToEditorDocument, createCarveEditor, editorToCarve, insertCarve, inspectedNode, setCarveDocument, setEditorFrontmatter, toggleOrderedList, withTreeAttributes } from './editor';
 import { carveCommentCount, carveHeadingTargets, carveToHtmlRaw, DIAGRAM_LANGUAGES } from './carve-import';
 import { AUTHORING_RECIPES, lineDiff, recipeById } from './authoring';
 import { SAMPLE } from './sample';
@@ -421,8 +421,9 @@ function insertSelectedRecipe(): void {
   if (recipe.id === 'metadata') {
     // A document has one front matter: the recipe replaces it rather than inserting a second.
     setEditorFrontmatter(editor, source);
-  } else {
-    insertCarve(editor, source);
+  } else if (!insertCarve(editor, source)) {
+    $('#recipe-description').textContent = 'Cannot insert here. Copy your input before choosing another position.';
+    return;
   }
   dialog.close();
 }
@@ -480,17 +481,13 @@ taskStateSelect.addEventListener('change', () => {
 
 function inspectSelection(): void {
   syncTaskState();
-  const { $from } = editor.state.selection;
-  let node = $from.parent;
-  for (let depth = $from.depth; depth > 0; depth -= 1) {
-    const candidate = $from.node(depth);
-    if (Object.values(candidate.attrs).some(value => value != null)) { node = candidate; break; }
-  }
+  const node = inspectedNode(editor);
   inspectedType = node.type.name;
   inspectorFields.replaceChildren();
   $('#inspector-help').textContent = `Editing ${inspectedType}. Empty values remove optional attributes.`;
   const entries = Object.entries(node.attrs).filter(([name, value]) =>
-    !['carveSource', 'carveFingerprint', 'carveSourceLayout', 'carveProjectedSource'].includes(name)
+    !(name === 'value' && node.type.isAtom)
+      && !['carveSource', 'carveFingerprint', 'carveSourceLayout', 'carveProjectedSource'].includes(name)
       && !['carveAttrOrder', 'carveKeyValues', 'items', 'carveTaskState'].includes(name)
       && (value == null || ['string', 'number', 'boolean'].includes(typeof value)),
   );
@@ -543,13 +540,9 @@ inspectorFields.addEventListener('submit', event => {
   const id = inspectorFields.querySelector<HTMLInputElement>('input[name="carve:id"]');
   const classes = inspectorFields.querySelector<HTMLInputElement>('input[name="carve:class"]');
   if (id && classes) {
-    const { $from } = editor.state.selection;
-    for (let depth = $from.depth; depth >= 0; depth -= 1) {
-      const node = $from.node(depth);
-      if (node.type.name !== inspectedType) continue;
-      attrs.carve = withTreeAttributes(node.attrs.carve as Record<string, unknown> | null, id.value, classes.value);
-      break;
-    }
+    const node = inspectedNode(editor);
+    if (node.type.name !== inspectedType) return;
+    attrs.carve = withTreeAttributes(node.attrs.carve, id.value, classes.value);
   }
   inspectorFields.querySelectorAll<HTMLInputElement>('input:not([name^="carve:"])').forEach(input => {
     attrs[input.name] = input.value === '' ? null
