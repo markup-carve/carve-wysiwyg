@@ -201,14 +201,24 @@ const OUTSIDE_BODY = new Set(['carveFrontmatter', 'carveComment', 'carveRawBlock
 const BODY_TEXT = new Set(['paragraph', 'heading']);
 // The kit's paragraph around a standalone image or display formula: text in it makes the media inline.
 const MEDIA_ROLES = new Set(['image', 'math']);
+const ITEMS = new Set(['listItem', 'taskItem']);
+
+/** The empty paragraph the kit puts first in a list item whose source starts with another block. */
+function isItemPlaceholder(node: ProseMirrorNode, parent: ProseMirrorNode | null, index: number): boolean {
+  return node.content.size === 0 && index === 0 && parent !== null && parent.childCount > 1 && ITEMS.has(parent.type.name);
+}
+
+function isBodyText(node: ProseMirrorNode, parent: ProseMirrorNode | null, index: number): boolean {
+  return BODY_TEXT.has(node.type.name) && !MEDIA_ROLES.has(node.attrs.carve?.role) && !isItemPlaceholder(node, parent, index);
+}
 
 /** A cursor in the first body text, so a command right after loading does not change the front matter. */
 function bodyStart(doc: ProseMirrorNode): Selection | null {
   let at: number | null = null;
-  doc.descendants((node, pos) => {
+  doc.descendants((node, pos, parent, index) => {
     if (at !== null || OUTSIDE_BODY.has(node.type.name) || node.attrs.carve?.kind === 'references') return false;
     if (!node.isTextblock) return true;
-    if (BODY_TEXT.has(node.type.name) && !MEDIA_ROLES.has(node.attrs.carve?.role)) at = pos + 1;
+    if (isBodyText(node, parent, index)) at = pos + 1;
     return false;
   });
   return at === null ? null : TextSelection.create(doc, at);
@@ -224,7 +234,7 @@ export function setCarveDocument(editor: Editor, doc: EditorDocument): void {
   const { doc: current, plugins, selection } = editor.state;
   const reload = selectedNode !== null && selection instanceof NodeSelection
     && selection.from === selectedNode.from && selection.node.type === selectedNode.type;
-  const start = reload ? selection : bodyStart(current) ?? selection;
+  const start = reload ? selection : bodyStart(current) ?? Selection.atEnd(current);
   editor.view.updateState(EditorState.create({ doc: current, selection: start, plugins }));
   loaded.set(editor, doc.source);
   revealSourcePanels(editor.view);
