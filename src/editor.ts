@@ -188,14 +188,17 @@ export function createCarveEditor(opts: CarveEditorOptions): Editor {
 }
 
 const OUTSIDE_BODY = new Set(['carveFrontmatter', 'carveComment', 'carveRawBlock', 'carveFootnote']);
+// Titles, captions and terms are textblocks too, but typing there right after loading edits structure.
+const BODY_TEXT = new Set(['paragraph', 'heading']);
 
 /** A cursor in the first body text, so a command right after loading does not change the front matter. */
 function bodyStart(doc: ProseMirrorNode): Selection | null {
   let at: number | null = null;
   doc.descendants((node, pos) => {
     if (at !== null || OUTSIDE_BODY.has(node.type.name) || node.attrs.carve?.kind === 'references') return false;
-    if (node.isTextblock) at = pos + 1;
-    return true;
+    if (!node.isTextblock) return true;
+    if (BODY_TEXT.has(node.type.name)) at = pos + 1;
+    return false;
   });
   return at === null ? null : TextSelection.create(doc, at);
 }
@@ -209,6 +212,7 @@ export function setCarveDocument(editor: Editor, doc: EditorDocument): void {
   const start = selection instanceof NodeSelection ? selection : bodyStart(current) ?? selection;
   editor.view.updateState(EditorState.create({ doc: current, selection: start, plugins }));
   loaded.set(editor, doc.source);
+  revealSourcePanels(editor.view);
   // updateState runs no transaction, so listeners such as the toolbar do not hear of the new cursor.
   editor.emit('selectionUpdate', { editor, transaction: editor.state.tr });
 }

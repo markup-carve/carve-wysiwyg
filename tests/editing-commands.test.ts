@@ -41,6 +41,22 @@ describe('right after loading', () => {
     expect(editorToCarve(editor)).toBe('[^1]: note\n\n= Body[^1]\n\nEnd\n');
   });
 
+  it('typing goes into the body of a leading titled admonition, not its title', () => {
+    const content = '::: note "Heads up"\nInside\n:::\n\nAfter\n';
+    open(content).commands.insertContent('x');
+    expect(editorToCarve(editor)).toBe(content.replace('Inside', 'xInside'));
+  });
+
+  it('shows the tab panel that holds the cursor', () => {
+    const element = document.createElement('div');
+    const content = ':::: tabs\n::: tab "One"\n```=html\n<p>Hello</p>\n```\n:::\n\n::: tab "Two"\nBody\n:::\n::::\n';
+    editor = createCarveEditor({ element, content });
+    setCarveDocument(editor, carveToEditorDocument(content));
+    expect(element.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain('Two');
+    editor.commands.toggleHeading({ level: 1 });
+    expect(editorToCarve(editor)).toBe(content.replace('Body', '= Body'));
+  });
+
   it('typing leaves the citation keys of a leading bibliography alone', () => {
     const references = '::: references\n:: doe\n: Doe, 2020.\n:::\n\n';
     open(`${references}Body :cite[doe]\n`).commands.insertContent('x');
