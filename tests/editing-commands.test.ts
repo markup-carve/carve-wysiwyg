@@ -47,6 +47,23 @@ describe('right after loading', () => {
     expect(editorToCarve(editor)).toBe(content.replace('Inside', 'xInside'));
   });
 
+  it('typing goes into the body after a captioned image, not the caption', () => {
+    const content = '![one](a.png)\n^ Caption\n\nBody\n';
+    open(content).commands.insertContent('x');
+    expect(editorToCarve(editor)).toBe(content.replace('Body', 'xBody'));
+  });
+
+  it('a text cursor does not become a node selection on a raw block at the end of the new document', () => {
+    const element = document.createElement('div');
+    const content = ':::: tabs\n::: tab "One"\nBody\n:::\n\n::: tab "Two"\n```=html\n<p>Hello</p>\n```\n:::\n::::\n';
+    editor = createCarveEditor({ element, content: 'Start\n' });
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    setCarveDocument(editor, carveToEditorDocument(content));
+    expect(element.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain('One');
+    editor.commands.insertContent('x');
+    expect(editorToCarve(editor)).toBe(content.replace('Body', 'xBody'));
+  });
+
   it('shows the tab panel that holds the cursor', () => {
     const element = document.createElement('div');
     const content = ':::: tabs\n::: tab "One"\n```=html\n<p>Hello</p>\n```\n:::\n\n::: tab "Two"\nBody\n:::\n::::\n';

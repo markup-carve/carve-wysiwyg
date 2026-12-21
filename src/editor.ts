@@ -187,7 +187,7 @@ export function createCarveEditor(opts: CarveEditorOptions): Editor {
   return editor;
 }
 
-const OUTSIDE_BODY = new Set(['carveFrontmatter', 'carveComment', 'carveRawBlock', 'carveFootnote']);
+const OUTSIDE_BODY = new Set(['carveFrontmatter', 'carveComment', 'carveRawBlock', 'carveFootnote', 'carveCaption']);
 // Titles, captions and terms are textblocks too, but typing there right after loading edits structure.
 const BODY_TEXT = new Set(['paragraph', 'heading']);
 
@@ -205,11 +205,12 @@ function bodyStart(doc: ProseMirrorNode): Selection | null {
 
 /** Load a prepared document into the editor, with an undo history of its own. */
 export function setCarveDocument(editor: Editor, doc: EditorDocument): void {
+  const nodeSelected = editor.state.selection instanceof NodeSelection;
   editor.commands.setCarveContent(doc.content, { emitUpdate: false });
   // Undo would otherwise bring back the previous document, which `loaded` no longer describes.
   // A node selection the load kept stays, so the inspector still shows that node after a silent reload.
   const { doc: current, plugins, selection } = editor.state;
-  const start = selection instanceof NodeSelection ? selection : bodyStart(current) ?? selection;
+  const start = nodeSelected && selection instanceof NodeSelection ? selection : bodyStart(current) ?? selection;
   editor.view.updateState(EditorState.create({ doc: current, selection: start, plugins }));
   loaded.set(editor, doc.source);
   revealSourcePanels(editor.view);
