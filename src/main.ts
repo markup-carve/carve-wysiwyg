@@ -14,6 +14,7 @@ import '@markup-carve/carve-grammars/shiki/table-tokens.css';
 import 'katex/dist/katex.min.css';
 import './style.css';
 import { Editor } from '@tiptap/core';
+import { NodeSelection } from '@tiptap/pm/state';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import hljs from 'highlight.js/lib/common';
 import katex from 'katex';
@@ -21,7 +22,7 @@ import carveHighlight from '@markup-carve/carve-grammars/highlightjs/carve.js';
 import { csv, tsv } from '@markup-carve/carve-grammars/highlightjs/delimited.js';
 import { applyLanguageDiff } from '@markup-carve/carve-grammars/diff';
 import { lint } from '@markup-carve/carve';
-import { canonicalCarve, carveToEditorDocument, createCarveEditor, editorToCarve, insertCarve, setCarveDocument, setEditorFrontmatter, toggleOrderedList, withTreeAttributes } from './editor';
+import { type InspectorAttributes, applyInspectedAttributes, canonicalCarve, carveToEditorDocument, createCarveEditor, editorToCarve, insertCarve, inspectedNode, inspectorTreeFields, isInspectorField, onInspectorUpdate, readInspectorFields, setCarveDocument, setEditorFrontmatter, toggleOrderedList } from './editor';
 import { carveCommentCount, carveHeadingTargets, carveToHtmlRaw, DIAGRAM_LANGUAGES } from './carve-import';
 import { AUTHORING_RECIPES, lineDiff, recipeById } from './authoring';
 import { SAMPLE } from './sample';
@@ -294,6 +295,7 @@ function editableSource(source: string): string {
 
 // Rich structure palette --------------------------------------------------
 const dialog = $('#insert-dialog') as HTMLDialogElement;
+const recipeError = dialog.querySelector<HTMLElement>('#recipe-error')!;
 const recipeList = $('#recipe-list');
 const recipeEditor = $('#recipe-editor');
 const recipeFields = $('#recipe-fields');
@@ -308,6 +310,7 @@ function recipeValues(): Record<string, string> {
 }
 
 function updateRecipePreview(): void {
+  recipeError.textContent = '';
   const recipe = recipeById(selectedRecipeId);
   if (recipe) recipePreview.value = editableSource(recipe.source(recipeValues()));
 }
@@ -421,10 +424,15 @@ function insertSelectedRecipe(): void {
   if (recipe.id === 'metadata') {
     // A document has one front matter: the recipe replaces it rather than inserting a second.
     setEditorFrontmatter(editor, source);
-  } else {
-    insertCarve(editor, source);
+  } else if (!insertCarve(editor, source)) {
+    const error = recipeError;
+    error.textContent = 'Cannot insert here. Copy your input before choosing another position.';
+    error.scrollIntoView({ block: 'nearest' });
+    return;
   }
   dialog.close();
+  editor.view.focus();
+  editor.commands.scrollIntoView();
 }
 dialog.querySelector('form')!.addEventListener('submit', event => {
   event.preventDefault();
@@ -480,24 +488,19 @@ taskStateSelect.addEventListener('change', () => {
 
 function inspectSelection(): void {
   syncTaskState();
-  const { $from } = editor.state.selection;
-  let node = $from.parent;
-  for (let depth = $from.depth; depth > 0; depth -= 1) {
-    const candidate = $from.node(depth);
-    if (Object.values(candidate.attrs).some(value => value != null)) { node = candidate; break; }
-  }
+  const node = inspectedNode(editor);
   inspectedType = node.type.name;
   inspectorFields.replaceChildren();
   $('#inspector-help').textContent = `Editing ${inspectedType}. Empty values remove optional attributes.`;
-  const entries = Object.entries(node.attrs).filter(([name, value]) =>
-    !['carveSource', 'carveFingerprint', 'carveSourceLayout', 'carveProjectedSource'].includes(name)
-      && !['carveAttrOrder', 'carveKeyValues', 'items', 'carveTaskState'].includes(name)
-      && (value == null || ['string', 'number', 'boolean'].includes(typeof value)),
-  );
+  // Selected atoms can carry source or derived fields that a generic input cannot round-trip.
+  const direct = editor.state.selection instanceof NodeSelection && !editor.state.selection.node.isInline;
+  const entries = direct ? []
+    : Object.entries(node.attrs).filter(([name]) => isInspectorField(name));
   // The kit keeps a node's `{#id .class}` in the tree attributes of its `carve` attribute.
-  const treeAttrs = (node.attrs.carve as { attrs?: { id?: string; classes?: string[] } } | null)?.attrs;
-  if ('carve' in node.attrs) {
-    entries.unshift(['carve:class', treeAttrs?.classes?.join(' ') ?? null], ['carve:id', treeAttrs?.id ?? null]);
+  const treeAttrs = inspectorTreeFields(node);
+  const supportsTreeAttrs = !direct || ['carveRawBlock', 'carveDiv'].includes(node.type.name);
+  if (supportsTreeAttrs && 'carve' in node.attrs) {
+    entries.unshift(['carve:class', treeAttrs.classes], ['carve:id', treeAttrs.id]);
   }
   if (!entries.length) {
     $('#inspector-help').textContent = `${inspectedType} has no editable attributes.`;
@@ -524,9 +527,6 @@ function inspectSelection(): void {
     const input = document.createElement('input');
     input.name = name;
     input.value = value == null ? '' : String(value);
-    input.dataset.kind = value == null
-      ? (['short', 'integral', 'carveTyped'].includes(name) ? 'boolean' : 'string')
-      : typeof value;
     label.append(input);
     inspectorFields.append(label);
   });
@@ -539,27 +539,16 @@ function inspectSelection(): void {
 
 inspectorFields.addEventListener('submit', event => {
   event.preventDefault();
-  const attrs: Record<string, unknown> = {};
+  const attrs: InspectorAttributes = { fields: readInspectorFields(inspectorFields) };
   const id = inspectorFields.querySelector<HTMLInputElement>('input[name="carve:id"]');
   const classes = inspectorFields.querySelector<HTMLInputElement>('input[name="carve:class"]');
   if (id && classes) {
-    const { $from } = editor.state.selection;
-    for (let depth = $from.depth; depth >= 0; depth -= 1) {
-      const node = $from.node(depth);
-      if (node.type.name !== inspectedType) continue;
-      attrs.carve = withTreeAttributes(node.attrs.carve as Record<string, unknown> | null, id.value, classes.value);
-      break;
-    }
+    const node = inspectedNode(editor);
+    if (node.type.name !== inspectedType) return;
+    attrs.tree = { id: id.value, classes: classes.value };
   }
-  inspectorFields.querySelectorAll<HTMLInputElement>('input:not([name^="carve:"])').forEach(input => {
-    attrs[input.name] = input.value === '' ? null
-      : input.dataset.kind === 'boolean' ? input.value === 'true'
-      : input.dataset.kind === 'number' ? Number(input.value) : input.value;
-  });
-  inspectorFields.querySelectorAll<HTMLSelectElement>('select').forEach(select => {
-    attrs[select.name] = select.value || null;
-  });
-  editor.chain().focus().updateAttributes(inspectedType, attrs).run();
+  applyInspectedAttributes(editor, attrs);
+  editor.commands.scrollIntoView();
   inspectSelection();
 });
 $('#toggle-inspector').addEventListener('click', () => {
@@ -582,8 +571,10 @@ inspector.addEventListener('keydown', event => {
     closeInspector();
   }
 });
-editor.on('selectionUpdate', () => { if (!inspector.hidden) inspectSelection(); });
-editor.on('update', () => { if (!inspector.hidden) syncTaskState(); });
+onInspectorUpdate(editor,
+  () => { if (!inspector.hidden) inspectSelection(); },
+  () => { if (!inspector.hidden) syncTaskState(); },
+);
 
 // Toolbar wiring -----------------------------------------------------------
 const toolbarActions: Record<string, () => void> = {
