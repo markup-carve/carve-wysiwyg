@@ -199,6 +199,8 @@ export function createCarveEditor(opts: CarveEditorOptions): Editor {
 const OUTSIDE_BODY = new Set(['carveFrontmatter', 'carveComment', 'carveRawBlock', 'carveFootnote', 'carveCaption']);
 // Titles, captions and terms are textblocks too, but typing there right after loading edits structure.
 const BODY_TEXT = new Set(['paragraph', 'heading']);
+// The kit's paragraph around a standalone image or display formula: text in it makes the media inline.
+const MEDIA_ROLES = new Set(['image', 'math']);
 
 /** A cursor in the first body text, so a command right after loading does not change the front matter. */
 function bodyStart(doc: ProseMirrorNode): Selection | null {
@@ -206,7 +208,7 @@ function bodyStart(doc: ProseMirrorNode): Selection | null {
   doc.descendants((node, pos) => {
     if (at !== null || OUTSIDE_BODY.has(node.type.name) || node.attrs.carve?.kind === 'references') return false;
     if (!node.isTextblock) return true;
-    if (BODY_TEXT.has(node.type.name)) at = pos + 1;
+    if (BODY_TEXT.has(node.type.name) && !MEDIA_ROLES.has(node.attrs.carve?.role)) at = pos + 1;
     return false;
   });
   return at === null ? null : TextSelection.create(doc, at);
