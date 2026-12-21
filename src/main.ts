@@ -22,7 +22,7 @@ import carveHighlight from '@markup-carve/carve-grammars/highlightjs/carve.js';
 import { csv, tsv } from '@markup-carve/carve-grammars/highlightjs/delimited.js';
 import { applyLanguageDiff } from '@markup-carve/carve-grammars/diff';
 import { lint } from '@markup-carve/carve';
-import { type InspectorAttributes, applyInspectedAttributes, canonicalCarve, carveToEditorDocument, createCarveEditor, editorToCarve, insertCarve, inspectedNode, inspectorTreeFields, isInspectorField, onInspectorUpdate, readInspectorFields, setCarveDocument, setEditorFrontmatter, toggleOrderedList } from './editor';
+import { type InspectorAttributes, applyInspectedAttributes, canonicalCarve, carveToEditorDocument, createCarveEditor, editorToCarve, insertCarve, inspectedNode, inspectorTreeFields, isInspectorField, onInspectorUpdate, readInspectorFields, selectionHidden, setCarveDocument, setEditorFrontmatter, toggleOrderedList } from './editor';
 import { carveCommentCount, carveHeadingTargets, carveToHtmlRaw, DIAGRAM_LANGUAGES } from './carve-import';
 import { AUTHORING_RECIPES, lineDiff, recipeById } from './authoring';
 import { SAMPLE } from './sample';
@@ -632,6 +632,13 @@ const toolbarActive: Record<string, () => boolean> = {
   link: () => editor.isActive('link'),
 };
 
+const alignButtons = document.querySelectorAll<HTMLButtonElement>('[data-align]');
+alignButtons.forEach(button => button.addEventListener('click', () => {
+  // A tab switch moves no cursor: a table left in a hidden panel must not change unseen.
+  if (selectionHidden(editor)) return;
+  editor.chain().focus().alignColumn(button.dataset.align as 'left' | 'center' | 'right').run();
+}));
+
 const codeBlockButton = $('#open-code-block') as HTMLButtonElement;
 
 function updateToolbarState(): void {
@@ -639,6 +646,8 @@ function updateToolbarState(): void {
     button.setAttribute('aria-pressed', String(toolbarActive[button.dataset.action!]?.() ?? false));
   });
   codeBlockButton.setAttribute('aria-pressed', String(editor.isActive('codeBlock')));
+  const inTable = editor.isActive('table');
+  alignButtons.forEach(button => { button.disabled = !inTable; });
 }
 
 const toolbarCommands: Record<string, () => void> = {

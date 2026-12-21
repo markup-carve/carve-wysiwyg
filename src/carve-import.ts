@@ -66,7 +66,9 @@ export function carveCommentCount(source: string): number {
     if (Array.isArray(value)) { value.forEach(visit); return; }
     if (!value || typeof value !== 'object') return;
     const node = value as Record<string, unknown>;
-    if (node.type === 'comment' || node.type === 'critic_comment') count += 1;
+    // An empty `{%%}` is the separator the kit writes between two inline nodes.
+    const separator = node.type === 'comment' && node.form === 'braced' && node.value === '';
+    if ((node.type === 'comment' && !separator) || node.type === 'critic_comment') count += 1;
     for (const [key, child] of Object.entries(node)) if (key !== 'pos' && key !== 'attrs') visit(child);
   };
   visit(parse(source).children);

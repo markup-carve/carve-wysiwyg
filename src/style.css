@@ -99,6 +99,7 @@ body {
   font-size: 0.85rem;
 }
 .toolbar button:hover { border-color: var(--accent); }
+.toolbar button:disabled { opacity: 0.4; cursor: default; border-color: var(--border); }
 .toolbar button[aria-pressed="true"] {
   border-color: var(--accent);
   background: var(--carve-accent-soft);
