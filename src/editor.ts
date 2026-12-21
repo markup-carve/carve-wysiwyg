@@ -122,7 +122,19 @@ export function htmlToCarve(html: string): string {
 const loaded = new WeakMap<Editor, string>();
 
 function revealSourcePanels(view: EditorView): boolean {
-  let switched = false;
+  const tabs = hiddenPanelTabs(view);
+  tabs.forEach(tab => tab.click());
+  return tabs.length > 0;
+}
+
+/** Whether the selection sits in a tab panel that is not shown, for example after the reader clicked another tab. */
+export function selectionHidden(editor: Editor): boolean {
+  return hiddenPanelTabs(editor.view).length > 0;
+}
+
+/** The tabs to select so that every panel around the selection is shown. */
+function hiddenPanelTabs(view: EditorView): HTMLElement[] {
+  const hidden: HTMLElement[] = [];
   const selection = view.state.selection;
   let child = selection instanceof NodeSelection
     ? view.nodeDOM(selection.from)
@@ -134,14 +146,11 @@ function revealSourcePanels(view: EditorView): boolean {
       const tabs = container.querySelectorAll<HTMLElement>(':scope > [role="tablist"] [role="tab"]');
       const offset = Number(container.dataset.activeChild) - Number(container.dataset.active);
       const index = Array.from(parent.children).findIndex(element => element === child) - offset;
-      if (tabs[index]?.getAttribute('aria-selected') === 'false') {
-        tabs[index].click();
-        switched = true;
-      }
+      if (tabs[index]?.getAttribute('aria-selected') === 'false') hidden.push(tabs[index]);
     }
     child = parent;
   }
-  return switched;
+  return hidden;
 }
 
 function revealSelectedMetadata(view: EditorView): void {
@@ -205,12 +214,15 @@ function bodyStart(doc: ProseMirrorNode): Selection | null {
 
 /** Load a prepared document into the editor, with an undo history of its own. */
 export function setCarveDocument(editor: Editor, doc: EditorDocument): void {
-  const nodeSelected = editor.state.selection instanceof NodeSelection;
+  const before = editor.state.selection;
+  const selectedNode = before instanceof NodeSelection ? { from: before.from, type: before.node.type } : null;
   editor.commands.setCarveContent(doc.content, { emitUpdate: false });
   // Undo would otherwise bring back the previous document, which `loaded` no longer describes.
   // A node selection the load kept stays, so the inspector still shows that node after a silent reload.
   const { doc: current, plugins, selection } = editor.state;
-  const start = nodeSelected && selection instanceof NodeSelection ? selection : bodyStart(current) ?? selection;
+  const reload = selectedNode !== null && selection instanceof NodeSelection
+    && selection.from === selectedNode.from && selection.node.type === selectedNode.type;
+  const start = reload ? selection : bodyStart(current) ?? selection;
   editor.view.updateState(EditorState.create({ doc: current, selection: start, plugins }));
   loaded.set(editor, doc.source);
   revealSourcePanels(editor.view);

@@ -22,7 +22,7 @@ import carveHighlight from '@markup-carve/carve-grammars/highlightjs/carve.js';
 import { csv, tsv } from '@markup-carve/carve-grammars/highlightjs/delimited.js';
 import { applyLanguageDiff } from '@markup-carve/carve-grammars/diff';
 import { lint } from '@markup-carve/carve';
-import { type InspectorAttributes, applyInspectedAttributes, canonicalCarve, carveToEditorDocument, createCarveEditor, editorToCarve, insertCarve, inspectedNode, inspectorTreeFields, isInspectorField, onInspectorUpdate, readInspectorFields, setCarveDocument, setEditorFrontmatter, toggleOrderedList } from './editor';
+import { type InspectorAttributes, applyInspectedAttributes, canonicalCarve, carveToEditorDocument, createCarveEditor, editorToCarve, insertCarve, inspectedNode, inspectorTreeFields, isInspectorField, onInspectorUpdate, readInspectorFields, selectionHidden, setCarveDocument, setEditorFrontmatter, toggleOrderedList } from './editor';
 import { carveCommentCount, carveHeadingTargets, carveToHtmlRaw, DIAGRAM_LANGUAGES } from './carve-import';
 import { AUTHORING_RECIPES, lineDiff, recipeById } from './authoring';
 import { SAMPLE } from './sample';
@@ -634,6 +634,8 @@ const toolbarActive: Record<string, () => boolean> = {
 
 const alignButtons = document.querySelectorAll<HTMLButtonElement>('[data-align]');
 alignButtons.forEach(button => button.addEventListener('click', () => {
+  // A tab switch moves no cursor: a table left in a hidden panel must not change unseen.
+  if (selectionHidden(editor)) return;
   editor.chain().focus().alignColumn(button.dataset.align as 'left' | 'center' | 'right').run();
 }));
 
