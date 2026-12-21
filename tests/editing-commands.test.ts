@@ -53,6 +53,31 @@ describe('right after loading', () => {
     expect(editorToCarve(editor)).toBe(content.replace('Body', 'xBody'));
   });
 
+  it.each([
+    '![one](a.png)\n\nBody\n',
+    '{.x}\n![one](a.png)\n\nBody\n',
+    '$$`x^2`\n\nBody\n',
+    '![one](a.png)\n\n$$`x^2`\n\nBody\n',
+    '> ![one](a.png)\n\nBody\n',
+    '- ![one](a.png)\n\nBody\n',
+    '::: note\n![one](a.png)\n\nBody\n:::\n',
+  ])('typing goes into the body after standalone media: %j', content => {
+    open(content).commands.insertContent('x');
+    expect(editorToCarve(editor)).toBe(content.replace('Body', 'xBody'));
+  });
+
+  it.each(['- > Body\n', '1. - Body\n', '- [ ] > Body\n', '- > ![one](a.png)\n\nBody\n'])('typing adds no text before the first block of a list item: %j', content => {
+    open(content).commands.insertContent('x');
+    expect(editorToCarve(editor)).toBe(content.replace('Body', 'xBody'));
+  });
+
+  it.each(['![one](a.png)\n', '$$`x^2`\n'])('typing keeps a media-only document loaded while everything was selected: %j', content => {
+    open('Start\n').commands.selectAll();
+    setCarveDocument(editor, carveToEditorDocument(content));
+    editor.commands.insertContent('x');
+    expect(editorToCarve(editor)).toBe(content.replace('\n', 'x\n'));
+  });
+
   it('a text cursor does not become a node selection on a raw block at the end of the new document', () => {
     const element = document.createElement('div');
     const content = ':::: tabs\n::: tab "One"\nBody\n:::\n\n::: tab "Two"\n```=html\n<p>Hello</p>\n```\n:::\n::::\n';
