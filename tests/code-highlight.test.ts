@@ -60,7 +60,8 @@ describe('code block highlighting on the editor surface', () => {
     expect(editorToCarve(editor)).toBe(SOURCE);
     // Through the writer too, so the editor document itself is checked.
     expect(treesEqual(parse(jsonToCarve(editor.getJSON())), parse(SOURCE))).toBe(true);
-  });
+    // The first writer call pays its cold start: 1.9 s in CI, 4-5 s on a loaded machine, against the 5 s default.
+  }, 20_000);
 
   it('leaves the document JSON identical to an editor without highlighting', () => {
     const plainEl = document.createElement('div');
