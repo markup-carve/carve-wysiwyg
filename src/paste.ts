@@ -210,23 +210,24 @@ function readCode(root: HTMLElement): void {
   }
 }
 
-/** Whether a button is a control of a code block, such as the one to copy it, and no part of a text. */
+/** Whether a button is a control of a code block, such as the one to copy it, and no part of a text. In doubt it is text. */
 function servesCode(button: Element): boolean {
   if (button.closest('pre')) return true;
-  const onlyButtons = (element: Element): boolean => element.matches('button')
-    || !!element.querySelector('button') && Array.from(element.childNodes).every(node => (node.nodeType === 1 ? onlyButtons(node as Element) || !node.textContent?.trim() : !node.textContent?.trim()));
+  const blank = (node: ChildNode): boolean => node.nodeType !== 1 && !node.textContent?.trim();
+  const onlyButtons = (node: ChildNode): boolean => node.nodeName === 'BUTTON'
+    || node.nodeType === 1 && !!(node as Element).querySelector('button') && Array.from(node.childNodes).every(inner => blank(inner) || onlyButtons(inner));
+  // The largest part that holds the button and no code.
   let part = button;
-  for (;;) {
-    const { parentElement } = part;
-    if (!parentElement || Array.from(parentElement.childNodes).some(node => node.nodeType === 3 && node.textContent?.trim())) return false;
-    if (parentElement.querySelector('pre')) break;
-    part = parentElement;
-  }
-  return (['previousElementSibling', 'nextElementSibling'] as const).some(side => {
-    let beside = part[side];
-    while (beside && onlyButtons(beside)) beside = beside[side];
-    return !!beside && (beside.matches('pre') || !!beside.querySelector('pre'));
-  });
+  while (part.parentElement && !part.parentElement.querySelector('pre')) part = part.parentElement;
+  if (!part.parentElement || !onlyButtons(part)) return false;
+  const beside = (side: 'previousSibling' | 'nextSibling'): ChildNode | null => {
+    let node = part[side];
+    while (node && (blank(node) || onlyButtons(node))) node = node[side];
+    return node;
+  };
+  const around = [beside('previousSibling'), beside('nextSibling')];
+  const isBlock = (node: ChildNode | null): boolean => node === null || node.nodeType === 1 && (node as Element).matches(CONTAINERS);
+  return around.every(isBlock) && around.some(node => node?.nodeType === 1 && ((node as Element).matches('pre') || !!(node as Element).querySelector('pre')));
 }
 
 function readTables(root: HTMLElement): void {
