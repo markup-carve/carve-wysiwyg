@@ -815,3 +815,9 @@ figure[data-carve-figure-group] > figcaption {
 .preview-pane .media-embed-frame { display: block; width: 100%; max-width: 640px; aspect-ratio: 16 / 9; border: 0; border-radius: 6px; }
 .preview-pane .media-embed-frame.media-embed-inline { display: inline-block; width: 320px; vertical-align: middle; }
 .preview-pane .media-embed-invalid { text-decoration: wavy underline var(--danger); }
+
+/* The letters and numerals of a list, as the preview shows them. */
+.ProseMirror ol[data-carve*='"style":"a"'] { list-style-type: lower-alpha; }
+.ProseMirror ol[data-carve*='"style":"A"'] { list-style-type: upper-alpha; }
+.ProseMirror ol[data-carve*='"style":"i"'] { list-style-type: lower-roman; }
+.ProseMirror ol[data-carve*='"style":"I"'] { list-style-type: upper-roman; }
