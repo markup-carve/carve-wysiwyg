@@ -1,0 +1,451 @@
+/**
+ * Content pasted or dropped from another program.
+ *
+ * Its HTML is reduced to what it says, without the styles, classes and wrappers of the program, and read by the
+ * engine's importer, which knows more of Carve than the editor's own HTML rules. A copy from this editor, or from
+ * another ProseMirror one, does not come here.
+ */
+import { type Editor, Extension, type JSONContent } from '@tiptap/core';
+import { DOMParser as SchemaParser, Fragment, type Node as ProseMirrorNode, type ParseOptions, type ResolvedPos, type Schema, Slice } from '@tiptap/pm/model';
+import { Plugin } from '@tiptap/pm/state';
+import * as carve from '@markup-carve/carve';
+import { carveToProseMirror } from '@markup-carve/carve-grammars/tiptap';
+import { openEmptyCells } from './list-table';
+
+/** Something in the pasted HTML that has no place in the document. */
+export type PasteLoss = string;
+
+const BLOCKS = 'p, div, ul, ol, dl, pre, blockquote, table, h1, h2, h3, h4, h5, h6, hr, figure, details';
+/** Wrappers that only lay out a page. */
+const LAYOUT = 'div, section, article, main, header, footer, nav, aside, address, center, hgroup, form, fieldset';
+/** Elements with no Carve counterpart whose text is all that counts. */
+const BARE = 'font, big, small, tt, var, samp, cite, time, label, bdi';
+/** Content that is no text. */
+const MEDIA = 'img, video, audio, iframe, svg, canvas, object, embed';
+const CONTAINERS = `${BLOCKS}, ${LAYOUT}, li, dt, dd, summary, figcaption, caption, thead, tbody, tfoot, tr, td, th`;
+const HEADINGS = 'h1, h2, h3, h4, h5, h6';
+const KEPT: Record<string, readonly string[]> = {
+  '*': ['lang', 'title'],
+  a: ['href'], img: ['src', 'alt', 'width', 'height'], ol: ['start', 'type', 'reversed'], li: ['value'], input: ['type', 'checked'],
+  td: ['colspan', 'rowspan'], th: ['colspan', 'rowspan'], video: ['src'], audio: ['src'], iframe: ['src'],
+};
+
+function unwrap(element: Element): void {
+  element.replaceWith(...element.childNodes);
+}
+
+/** Put a run of inline siblings into a new element. Spaces at its edges stay outside. */
+function wrapRun(run: ChildNode[], name: string): void {
+  if (!run.some(node => node.textContent?.trim() || node.nodeType === 1 && (node as Element).matches(MEDIA))) return;
+  const wrapper = (run[0].ownerDocument as Document).createElement(name);
+  run[0].before(wrapper);
+  wrapper.append(...run);
+  const { firstChild, lastChild } = wrapper;
+  if (firstChild?.nodeType === 3) {
+    const { data } = firstChild as Text;
+    (firstChild as Text).data = data.trimStart();
+    wrapper.before(data.slice(0, data.length - data.trimStart().length));
+  }
+  if (lastChild?.nodeType === 3) {
+    const { data } = lastChild as Text;
+    (lastChild as Text).data = data.trimEnd();
+    wrapper.after(data.slice(data.trimEnd().length));
+  }
+}
+
+/** Mark the text in `element`, block by block, except in what `except` accepts. */
+function markText(element: Element, name: string, except: (inner: Element) => boolean): void {
+  let run: ChildNode[] = [];
+  const end = (): void => {
+    if (run.length) wrapRun(run, name);
+    run = [];
+  };
+  for (const node of Array.from(element.childNodes)) {
+    const inner = node.nodeType === 1 ? node as Element : null;
+    if (!inner || !except(inner) && !inner.matches(CONTAINERS) && !all(inner, '*').some(deep => except(deep) || deep.matches(CONTAINERS))) {
+      run.push(node);
+      continue;
+    }
+    end();
+    if (!except(inner)) markText(inner, name, except);
+  }
+  end();
+}
+
+const all = (root: ParentNode, selector: string): HTMLElement[] => Array.from(root.querySelectorAll<HTMLElement>(selector));
+
+const styleOf = (element: Element, name: string): string =>
+  new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*([^;]+)`, 'i').exec(element.getAttribute('style') ?? '')?.[1].trim().toLowerCase() ?? '';
+
+/** Office programs write formatting as styles. */
+function readStyles(root: HTMLElement): void {
+  for (const element of all(root, '[style]')) {
+    const weight = styleOf(element, 'font-weight');
+    // Google Docs wraps every copy in a <b> that is not bold.
+    if (/^(b|strong)$/i.test(element.tagName) && /^(normal|[1-4]00)$/.test(weight)) {
+      unwrap(element);
+      continue;
+    }
+    // The look of a heading belongs to the heading.
+    if (!element.textContent?.trim() || element.matches(`${HEADINGS}, pre, code`)) continue;
+    const line = `${styleOf(element, 'text-decoration')} ${styleOf(element, 'text-decoration-line')}`;
+    const align = element.matches('span, font, a') ? styleOf(element, 'vertical-align') : '';
+    const marks: Array<[string, boolean, string, RegExp?]> = [
+      ['strong', /^(bold|bolder|[6-9]00)$/.test(weight), `b, strong, th, ${HEADINGS}`, /font-weight\s*:\s*(normal|[1-5]00)/i],
+      ['em', /^(italic|oblique)/.test(styleOf(element, 'font-style')), 'i, em', /font-style\s*:\s*normal/i],
+      ['u', line.includes('underline'), 'a, u, ins'],
+      ['s', line.includes('line-through'), 's, strike, del'],
+      ['sup', align === 'super', 'sup'], ['sub', align === 'sub', 'sub'],
+    ];
+    for (const [name, wanted, marked, reset] of marks) {
+      if (wanted && !element.closest(marked)) markText(element, name, inner => inner.matches(`${marked}, pre, input, li[role="checkbox"] > img:first-child`) || !!reset?.test(inner.getAttribute('style') ?? ''));
+    }
+  }
+}
+
+/** The number that a list marker of letters stands for, as `i.` is both the first and the ninth. Word counts z, aa, bb. */
+const alphaValue = (letters: string): number =>
+  (/^(.)\1*$/i.test(letters) ? (letters.length - 1) * 26 + letters.toLowerCase().charCodeAt(0) - 96 : NaN);
+function romanValue(letters: string): number {
+  if (!/^(?=.)m*(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$/i.test(letters)) return NaN;
+  const values = [...letters.toLowerCase()].map(letter => ({ i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 })[letter] ?? 0);
+  return values.reduce((sum, value, index) => sum + (value < (values[index + 1] ?? 0) ? -value : value), 0);
+}
+
+interface WordItem { paragraph: HTMLElement; level: number; id: string; digits?: string; letters?: string }
+
+function readWordItem(paragraph: HTMLElement): WordItem {
+  const style = paragraph.getAttribute('style') ?? '';
+  const label = all(paragraph, 'span').find(span => /mso-list:\s*ignore/i.test(span.getAttribute('style') ?? ''));
+  // The last part of a marker such as 1.2. counts the item.
+  const [, digits, letters] = /(?:(\d+)[.)]?|(?:^|\W)([a-z]+)[.)])$/i.exec(label?.textContent?.trim() ?? '') ?? [];
+  label?.remove();
+  return { paragraph, level: Number(/level(\d+)/i.exec(style)?.[1] ?? 1), id: style.match(/l\d+(?=\s+level)|lfo\d+/gi)?.join() ?? '', digits, letters };
+}
+
+/** Whether the letters of a list that starts at `items[index]` are Roman numerals. The next item tells. */
+function countsRoman(items: WordItem[], index: number): boolean {
+  const { id, level, letters = '' } = items[index];
+  const next = items.slice(index + 1).find(item => item.id !== id || item.level <= level);
+  if (next?.id === id && next.level === level && next.letters) {
+    if (romanValue(next.letters) === romanValue(letters) + 1) return true;
+    if (alphaValue(next.letters) === alphaValue(letters) + 1) return false;
+  }
+  return !Number.isNaN(romanValue(letters)) && (letters.length > 1 || /^i$/i.test(letters));
+}
+
+/** Word writes a list as paragraphs that start with their marker. */
+function readWordLists(root: HTMLElement): void {
+  const items = all(root, 'p').filter(element => /mso-list:\s*l\d+\s+level\d+/i.test(element.getAttribute('style') ?? '')).map(readWordItem);
+  let previous: Element | null = null;
+  let open: Array<{ level: number; list: HTMLElement; id: string; roman: boolean; next: number | null }> = [];
+  for (const [index, { paragraph, level, id, digits, letters }] of items.entries()) {
+    const valueOf = (roman: boolean): number | null =>
+      (digits !== undefined ? Number(digits) : letters === undefined ? null : roman ? romanValue(letters) : alphaValue(letters));
+    if (previous === null || paragraph.previousElementSibling !== previous) open = [];
+    while (open.length && open[open.length - 1].level > level) open.pop();
+    let top: (typeof open)[number] | undefined = open[open.length - 1];
+    if (top?.level === level && (top.id !== id || !Object.is(valueOf(top.roman), top.next))) {
+      open.pop();
+      top = open[open.length - 1];
+    }
+    if (!top || top.level < level) {
+      const roman = letters !== undefined && countsRoman(items, index);
+      const start = valueOf(roman);
+      const list = paragraph.ownerDocument.createElement(start === null ? 'ul' : 'ol');
+      if (start !== null && start !== 1 && !Number.isNaN(start)) list.setAttribute('start', String(start));
+      if (letters !== undefined) {
+        const type = roman ? 'i' : 'a';
+        list.setAttribute('type', letters === letters.toLowerCase() ? type : type.toUpperCase());
+      }
+      if (top) (top.list.lastElementChild ?? top.list).append(list);
+      else {
+        paragraph.before(list);
+        previous = list;
+      }
+      top = { level, list, id, roman, next: null };
+      open.push(top);
+    }
+    const value = valueOf(top.roman);
+    top.next = value === null ? null : value + 1;
+    const item = paragraph.ownerDocument.createElement('li');
+    item.append(...paragraph.childNodes);
+    paragraph.remove();
+    top.list.append(item);
+  }
+}
+
+/** Take the content of an item out of its paragraph, if that is all the item holds beside further lists. */
+function unwrapItem(item: Element): void {
+  const others = Array.from(item.children).filter(child => !child.matches('ul, ol'));
+  if (others.length === 1 && others[0].matches('p')) unwrap(others[0]);
+}
+
+function readLists(root: HTMLElement, office: boolean): void {
+  readWordLists(root);
+  // Google Docs puts a nested list beside its item instead of into it.
+  for (const list of all(root, 'ul > ul, ul > ol, ol > ul, ol > ol')) if (list.previousElementSibling?.matches('li')) list.previousElementSibling.append(list);
+  for (const item of all(root, 'li')) {
+    const checkbox = item.getAttribute('role') === 'checkbox';
+    // Google Docs draws the box as an image before the text.
+    if (checkbox && item.firstElementChild?.matches('img')) item.firstElementChild.remove();
+    // Every item of an office list holds a paragraph, which says nothing about its spacing.
+    if (office || checkbox || item.querySelector('p[role="presentation"]')) unwrapItem(item);
+    if (!checkbox) continue;
+    const box = item.ownerDocument.createElement('input');
+    box.type = 'checkbox';
+    if (item.getAttribute('aria-checked') === 'true') box.setAttribute('checked', '');
+    item.prepend(box);
+  }
+}
+
+/** Every line of code ends with a line feed, whatever the page ends it with. */
+function readCode(root: HTMLElement): void {
+  for (const code of all(root, 'pre')) {
+    all(code, 'br').forEach(rest => rest.replaceWith('\n'));
+    for (const line of all(code, 'div, p').reverse()) {
+      if (line.nextSibling && !line.textContent?.endsWith('\n')) line.append('\n');
+      unwrap(line);
+    }
+  }
+}
+
+/** Whether a button is a control of a code block, such as the one to copy it, and no part of a text. In doubt it is text. */
+function servesCode(button: Element): boolean {
+  if (button.closest('pre')) return true;
+  const blank = (node: ChildNode): boolean => node.nodeType !== 1 && !node.textContent?.trim();
+  const onlyButtons = (node: ChildNode): boolean => node.nodeName === 'BUTTON'
+    || node.nodeType === 1 && !!(node as Element).querySelector('button') && Array.from(node.childNodes).every(inner => blank(inner) || onlyButtons(inner));
+  // The largest part that holds the button and no code.
+  let part = button;
+  while (part.parentElement && !part.parentElement.querySelector('pre')) part = part.parentElement;
+  if (!part.parentElement || !onlyButtons(part)) return false;
+  const beside = (side: 'previousSibling' | 'nextSibling'): ChildNode | null => {
+    let node = part[side];
+    while (node && (blank(node) || onlyButtons(node))) node = node[side];
+    return node;
+  };
+  const around = [beside('previousSibling'), beside('nextSibling')];
+  const isBlock = (node: ChildNode | null): boolean => node === null || node.nodeType === 1 && (node as Element).matches(CONTAINERS);
+  return around.every(isBlock) && around.some(node => node?.nodeType === 1 && ((node as Element).matches('pre') || !!(node as Element).querySelector('pre')));
+}
+
+function readTables(root: HTMLElement): void {
+  for (const cell of all(root, 'td, th')) {
+    const align = (element: Element): string => styleOf(element, 'text-align') || (element.getAttribute('align') ?? '').toLowerCase();
+    const inner = Array.from(cell.children).map(align);
+    const own = inner.length && inner.every(value => value !== '' && value === inner[0]) ? inner[0] : align(cell);
+    cell.removeAttribute('style');
+    if (own === 'right' || own === 'center') cell.setAttribute('style', `text-align:${own}`);
+    if (cell.children.length === 1 && cell.children[0].matches('p') && cell.textContent?.trim() === cell.children[0].textContent?.trim()) unwrap(cell.children[0]);
+  }
+  all(root, 'colgroup').forEach(group => group.remove());
+}
+
+/** Reduce the HTML of another program to what it says, in the elements that the importer reads. Returns what that changes. */
+export function cleanPaste(root: HTMLElement): PasteLoss[] {
+  const losses: PasteLoss[] = [];
+  const office = /\bmso-|urn:schemas-microsoft-com|content="LibreOffice/i.test(root.innerHTML);
+  const comments = root.ownerDocument.createTreeWalker(root, 128);
+  const found: Node[] = [];
+  while (comments.nextNode()) found.push(comments.currentNode);
+  found.forEach(node => node.parentNode?.removeChild(node));
+  all(root, 'style, script, meta, link, title, base, noscript, template, br.Apple-interchange-newline, a[href^="#"] svg, svg[aria-hidden="true"]').forEach(element => element.remove());
+  const controls = all(root, 'button').filter(servesCode);
+  controls.forEach(button => button.remove());
+  all(root, 'button').forEach(unwrap);
+  readCode(root);
+  readStyles(root);
+  readLists(root, office);
+  readTables(root);
+  for (const section of all(root, 'details').reverse()) {
+    losses.push('a collapsible section is pasted open');
+    all(section, 'summary').forEach(summary => {
+      const paragraph = summary.ownerDocument.createElement('p');
+      paragraph.append(...summary.childNodes);
+      summary.replaceWith(paragraph);
+    });
+    unwrap(section);
+  }
+  for (const quote of all(root, 'q')) {
+    quote.prepend('“');
+    quote.append('”');
+    unwrap(quote);
+  }
+  for (const code of all(root, '[class*="highlight-source-"] > pre')) {
+    const language = /highlight-source-([\w+-]+)/.exec(code.parentElement?.className ?? '')?.[1];
+    if (!code.querySelector('code')) {
+      const inner = code.ownerDocument.createElement('code');
+      inner.append(...code.childNodes);
+      code.append(inner);
+    }
+    code.firstElementChild?.setAttribute('class', `language-${language}`);
+  }
+  // The innermost comes first, so a wrapper sees what its content became.
+  for (const element of all(root, LAYOUT).reverse()) {
+    // A block in a cell keeps an id, which a link may lead to.
+    if (element.id && element.closest('td, th')) continue;
+    if (element.querySelector(BLOCKS) || !element.textContent?.trim() && !element.querySelector(MEDIA)) {
+      unwrap(element);
+      continue;
+    }
+    const paragraph = element.ownerDocument.createElement('p');
+    paragraph.append(...element.childNodes);
+    element.replaceWith(paragraph);
+  }
+  // Word has elements of its own, such as <o:p>, and so do web pages.
+  all(root, '*').reverse().filter(element => /[:-]/.test(element.tagName) || element.matches(BARE)).forEach(unwrap);
+  for (const element of all(root, '*')) {
+    const name = element.tagName.toLowerCase();
+    const kept = [...KEPT['*'], ...(KEPT[name] ?? [])];
+    for (const attribute of Array.from(element.attributes)) {
+      if (kept.includes(attribute.name) && !(attribute.name === 'lang' && office)) continue;
+      if (attribute.name === 'dir' && attribute.value === 'rtl') continue;
+      if (attribute.name === 'style' && /^t[dh]$/.test(name)) continue;
+      if (attribute.name === 'id' && name === 'div') continue;
+      const language = attribute.name === 'class' && /^(code|pre)$/.test(name) ? /(?:^|\s)(?:lang|language)-(\S+)/.exec(attribute.value)?.[1] : undefined;
+      if (language) {
+        attribute.value = `language-${language}`;
+        continue;
+      }
+      element.removeAttribute(attribute.name);
+    }
+  }
+  all(root, 'span').reverse().forEach(span => { if (!span.attributes.length) unwrap(span); });
+  // A break beside a block is the space between two blocks.
+  const beside = (rest: Element, side: 'previousSibling' | 'nextSibling'): boolean => {
+    let node = rest[side];
+    while (node && (node.nodeName === 'BR' || node.nodeType === 3 && !node.textContent?.trim())) node = node[side];
+    return node?.nodeType === 1 && (node as Element).matches(BLOCKS);
+  };
+  for (const rest of all(root, 'br')) if (beside(rest, 'previousSibling') || beside(rest, 'nextSibling')) rest.remove();
+  // The editor takes these as one line, and refuses a paste that brings more.
+  all(root, 'caption br, figcaption br, dt br').forEach(rest => rest.replaceWith(' '));
+  for (const paragraph of all(root, 'p')) if (!paragraph.textContent?.trim() && !paragraph.querySelector(`${MEDIA}, input`)) paragraph.remove();
+  all(root, 'a').forEach(link => { if (!link.textContent?.trim() && !link.querySelector(MEDIA)) link.remove(); });
+  const texts = root.ownerDocument.createTreeWalker(root, 4);
+  while (texts.nextNode()) {
+    const text = texts.currentNode as Text;
+    if (!text.parentElement?.closest('pre')) text.data = text.data.replace(/[ \t\r\n]+/g, ' ');
+  }
+  return losses;
+}
+
+/** What a report of the importer means to somebody who pastes. */
+function lossText({ code, message, foreignType }: { code: string; message: string; foreignType?: string }): PasteLoss | null {
+  if (code === 'import-whitespace-normalized') return null;
+  if (code === 'import-element-dropped' && foreignType) return `${foreignType} has no form in Carve and is left out`;
+  if (/field rowspan/.test(message)) return 'a cell merged over rows and columns keeps only its columns';
+  if (/field dir /.test(message)) return 'the text direction is left out';
+  if (/a ruby node/.test(message)) return 'the reading of a ruby annotation stands in brackets';
+  return message;
+}
+
+/** Carve source for cleaned HTML, and what of it was left out. */
+export function importPaste(root: HTMLElement): { source: string; losses: PasteLoss[] } {
+  const { source, diagnostics } = carve.importDocument(root.innerHTML, { from: 'html', rawHtml: false, listTable: true });
+  const losses = diagnostics.map(lossText).filter((loss: PasteLoss | null): loss is PasteLoss => loss !== null);
+  return { source, losses: [...new Set(losses)] };
+}
+
+/** The pasted document as a slice, or null when there is nothing in it for the importer. */
+function pastedSlice(dom: Node, schema: Schema, report: (losses: PasteLoss[]) => void): Slice | null {
+  const root = (dom.ownerDocument as Document).implementation.createHTMLDocument('').createElement('div');
+  // Rows and cells copied without their table come in one that ProseMirror made.
+  const table = dom.nodeType === 1 ? (dom as Element).closest('table') : null;
+  root.innerHTML = table?.outerHTML ?? Array.from(dom.childNodes).map(node => (node as Element).outerHTML ?? (node.nodeType === 3 ? escapeText((node as Text).data) : '')).join('');
+  const opened = cleanPaste(root);
+  const { source, losses } = importPaste(root);
+  losses.unshift(...new Set(opened));
+  report(losses);
+  if (!source.trim()) return losses.length ? Slice.empty : null;
+  const content = openEmptyCells(carveToProseMirror(source, { engine: carve }) as JSONContent).content ?? [];
+  // The importer trims a line, but words copied with a space beside them bring it along.
+  const [only] = content;
+  if (content.length === 1 && only.type === 'paragraph' && !root.querySelector(BLOCKS)) {
+    const text = root.textContent ?? '';
+    if (/^[ \t\r\n]/.test(text)) only.content?.unshift({ type: 'text', text: ' ' });
+    if (/[ \t\r\n]$/.test(text)) only.content?.push({ type: 'text', text: ' ' });
+  }
+  return new Slice(Fragment.from(content.map(node => schema.nodeFromJSON(node))), 0, 0);
+}
+
+const escapeText = (text: string): string => text.replace(/[&<>]/g, character => `&#${character.charCodeAt(0)};`);
+
+/** What the parser did with the current paste, for the handler that decides about it. */
+interface PasteState { parsed: boolean; rejected: boolean }
+interface PasteOptions { onPaste: (losses: PasteLoss[]) => void }
+
+const stateOf = (editor: Editor): PasteState => (editor.storage as unknown as { pasteImport: PasteState }).pasteImport;
+
+const PasteParser = Extension.create<PasteOptions>({
+  name: 'pasteParser',
+  // Behind the kit's own parser, which asks the next one and adapts its slice to a figure.
+  priority: 1,
+  addProseMirrorPlugins() {
+    const { schema } = this.editor;
+    const { onPaste } = this.options;
+    const state = stateOf(this.editor);
+    const fallback = SchemaParser.fromSchema(schema);
+    let target: ResolvedPos | null = null;
+    const parser = {
+      parseSlice(dom: Node, options?: ParseOptions): Slice {
+        state.parsed = true;
+        target = null;
+        // Plain text and a copy from a ProseMirror editor keep their whitespace; both are read as they are.
+        if (options?.preserveWhitespace) {
+          onPaste([]);
+          return fallback.parseSlice(dom, options);
+        }
+        target = options?.context ?? caret();
+        const slice = pastedSlice(dom, schema, onPaste);
+        state.rejected = slice === Slice.empty;
+        return slice ?? fallback.parseSlice(dom, options);
+      },
+    };
+    const caret = (): ResolvedPos => this.editor.state.selection.$from;
+    // ProseMirror opens the first and the last block of a paste, to join them with the text around it. That is right
+    // for a paragraph. A list would lose its first item to that text, and a list table would stop being one.
+    const joins = (node: ProseMirrorNode | null, $target: ResolvedPos): boolean => {
+      if (!node || node.isTextblock && !node.type.spec.code) return true;
+      if (!/List$/.test(node.type.name)) return node.type.spec.tableRole === 'table';
+      return Array.from({ length: $target.depth }, (_, depth) => $target.node(depth + 1)).some(({ type }) => /[iI]tem$/.test(type.name));
+    };
+    return [new Plugin({
+      props: {
+        clipboardParser: parser as unknown as SchemaParser,
+        transformPasted(slice) {
+          if (!target) return slice;
+          const $target = target;
+          target = null;
+          const { content, openStart, openEnd } = slice;
+          return new Slice(content, joins(content.firstChild, $target) ? openStart : 0, joins(content.lastChild, $target) ? openEnd : 0);
+        },
+      },
+    })];
+  },
+});
+
+/** Reads what is pasted or dropped from another program through the importer. */
+export const PasteImport = Extension.create<PasteOptions, PasteState>({
+  name: 'pasteImport',
+  // Ahead of every other handler, which would replace the selection with nothing.
+  priority: 1000,
+  addOptions: () => ({ onPaste: () => {} }),
+  addStorage: (): PasteState => ({ parsed: false, rejected: false }),
+  addExtensions() {
+    return [PasteParser.configure(this.options)];
+  },
+  addProseMirrorPlugins() {
+    const { onPaste } = this.options;
+    const state = stateOf(this.editor);
+    const handle = (): boolean => {
+      const { parsed, rejected } = state;
+      state.parsed = state.rejected = false;
+      // Text pasted into code is not parsed.
+      if (!parsed) onPaste([]);
+      return rejected;
+    };
+    return [new Plugin({ props: { handlePaste: handle, handleDrop: handle } })];
+  },
+});

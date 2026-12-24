@@ -1,0 +1,190 @@
+/** HTML pasted from other programs: what is kept, what is cleaned away, and what is reported. */
+import { afterEach, describe, expect, it } from 'vitest';
+import type { Editor } from '@tiptap/core';
+import { Slice } from '@tiptap/pm/model';
+import { carveToEditorDocument, createCarveEditor, editorToCarve, setCarveDocument } from '../src/editor';
+
+let editor: Editor;
+let losses: string[];
+afterEach(() => editor.destroy());
+
+/** The source after `html` is pasted into `source`, behind the text `behind`. */
+function paste(html: string, source = '', behind = ''): string {
+  losses = [];
+  editor = createCarveEditor({ element: document.createElement('div'), onPaste: found => { losses = found; } });
+  setCarveDocument(editor, carveToEditorDocument(source));
+  if (behind) {
+    let at = -1;
+    editor.state.doc.descendants((node, pos) => { if (node.text?.startsWith(behind)) at = pos + behind.length; });
+    editor.commands.setTextSelection(at);
+  }
+  editor.view.pasteHTML(html, new Event('paste') as ClipboardEvent);
+  return editorToCarve(editor);
+}
+
+describe('content that a paste keeps', () => {
+  it.each([
+    ['a checkbox list', '<ul><li><input type="checkbox" checked> done</li><li><input type="checkbox"> open</li></ul>', '- [x] done\n- [ ] open\n'],
+    ['a figure', '<figure><img src="a.png" alt="a"><figcaption>Cap <b>b</b></figcaption></figure>', '![a](a.png)\n^ Cap *b*\n'],
+    ['a table caption', '<table><caption>C</caption><tr><th>a</th></tr><tr><td>b</td></tr></table>', '|= a |\n| b |\n^ C\n'],
+    ['the alignment of a cell', '<table><tr><th>a</th></tr><tr><td style="text-align:right;color:red">1</td></tr></table>', '|= a |\n|{>} 1 |\n'],
+    ['a definition list', '<dl><dt>T</dt><dd>D</dd></dl>', ':: T\n: D\n'],
+    ['the size of an image', '<p><img src="a.png" alt="a" width="200" height="100"></p>', '![a](a.png){width=200 height=100}\n'],
+    ['a list with letters', '<ol type="a"><li>a</li><li>b</li></ol>', 'a. a\nb. b\n'],
+    ['a link title', '<p><a href="u" title="t">l</a></p>', '[l](u "t")\n'],
+    ['inline elements', '<p><ins>i</ins> <kbd>k</kbd> <abbr title="A">b</abbr> <span lang="de">w</span></p>', '{+i+} [k]{kbd} [b]{abbr=A} [w]{:de}\n'],
+    ['the language of code', '<pre><code class="hljs language-php">$a = 1;\n  b\n</code></pre>', '```php\n$a = 1;\n  b\n```\n'],
+  ])('%s', (_, html, expected) => {
+    expect(paste(html)).toBe(expected);
+    expect(losses).toEqual([]);
+  });
+
+  it('leaves out colors, fonts, classes and layout', () => {
+    expect(paste('<div class="a"><section id="s" style="columns:2"><p class="x" style="color:red;text-align:center">a <span style="font-size:20px">b</span></p><div>c</div></section></div>')).toBe('a b\n\nc\n');
+  });
+});
+
+describe('the place of a paste', () => {
+  it('joins words with the line, and keeps a space beside them', () => {
+    expect(paste('<span> new <b>word</b> </span>', 'StartEnd\n', 'Start')).toBe('Start new *word* End\n');
+  });
+
+  it('keeps every item of a list behind a text', () => {
+    expect(paste('<ul><li>a</li><li>b</li></ul>', 'StartEnd\n', 'Start')).toBe('Start\n\n- a\n- b\n\nEnd\n');
+  });
+
+  it('adds the items to a list it is pasted into', () => {
+    expect(paste('<ul><li>b</li><li>c</li></ul>', '- a\n', 'a')).toBe('- ab\n- c\n');
+  });
+
+  it('puts one line into a table cell', () => {
+    expect(paste('<p>x</p><p>y</p>', '|= A |\n| b |\n', 'b')).toBe('|= A |\n| bx y |\n');
+  });
+
+  it('reads a copy from an editor as it is', () => {
+    expect(paste('<p data-pm-slice="1 1 []">a  <strong>b</strong></p>')).toBe('a  *b*\n');
+  });
+});
+
+describe('what office programs and web pages write', () => {
+  it('Word', () => {
+    const marker = (text: string) => `<!--[if !supportLists]--><span style="font-family:Symbol"><span style="mso-list:Ignore">${text}<span style="font:7pt">&nbsp;&nbsp; </span></span></span><!--[endif]-->`;
+    expect(paste(`<h1>Title<o:p></o:p></h1><p class="MsoNormal"><span lang="EN-US" style="mso-ansi-language:EN-US">One <b>bold</b>\n and <span style="font-style:italic">it</span><o:p></o:p></span></p>`
+      + `<p class="MsoListParagraphCxSpFirst" style="mso-list:l0 level1 lfo1">${marker('·')}First</p><p style="mso-list:l0 level2 lfo1">${marker('a)')}Sub</p><p style="mso-list:l0 level1 lfo1">${marker('·')}Second</p>`
+      + `<p class="MsoNormal"><o:p>&nbsp;</o:p></p><p style="mso-list:l1 level1 lfo2">${marker('3.')}Third</p>`
+      + `<table class="MsoTableGrid"><tr><td width="200"><p class="MsoNormal">A<o:p></o:p></p></td><td><p align="right" style="text-align:right">1<o:p></o:p></p></td></tr></table>`))
+      .toBe('= Title\n\nOne *bold* and /it/\n\n- First\n  a. Sub\n- Second\n\n{start=3}\n. Third\n\n| A |{>} 1 |\n');
+    expect(losses).toEqual([]);
+  });
+
+  it('Google Docs', () => {
+    expect(paste('<b style="font-weight:normal" id="docs-internal-guid-1"><p dir="ltr" style="line-height:1.38"><span style="font-weight:700">Bold</span><span style="font-weight:400"> and </span><a href="https://x.y"><span style="text-decoration:underline">link</span></a><span style="font-style:italic"> it</span></p><br>'
+      + '<ul><li dir="ltr"><p role="presentation"><span>one</span></p></li><ul><li><p role="presentation"><span>sub</span></p></li></ul></ul><p>x</p>'
+      + '<ul><li role="checkbox" aria-checked="true"><img src="data:x"><p><span>done</span></p></li></ul></b><br class="Apple-interchange-newline">'))
+      .toBe('*Bold* and [link](https://x.y) /it/\n\n- one\n  - sub\n\nx\n\n- [x] done\n');
+    expect(losses).toEqual([]);
+  });
+
+  it('LibreOffice', () => {
+    expect(paste('<title></title><meta name="generator" content="LibreOffice 24.2"><p style="line-height:100%"><font face="Serif"><span lang="en-US">Text\nwith <u>line</u></span></font></p><ol><li><p>one</p></li><li><p>two</p></li></ol>'))
+      .toBe('Text with {_line_}\n\n. one\n. two\n');
+  });
+
+  it('GitHub', () => {
+    expect(paste('<div class="markdown-heading"><h2>Use</h2><a class="anchor" href="#use"><svg><path d="M"/></svg></a></div><div class="highlight highlight-source-php"><pre><span class="pl">echo</span> 1;\n  x</pre><div><clipboard-copy></clipboard-copy></div></div>'))
+      .toBe('== Use\n\n```php\necho 1;\n  x\n```\n');
+    expect(losses).toEqual([]);
+  });
+});
+
+describe('what a paste reports', () => {
+  it.each([
+    ['<p>a</p><video src="a.mp4"></video>', 'video has no form in Carve and is left out'],
+    ['<details><summary>S</summary><p>b</p></details>', 'a collapsible section is pasted open'],
+    ['<table><tr><td colspan="2" rowspan="2">a</td><td>b</td></tr><tr><td>c</td></tr></table>', 'a cell merged over rows and columns keeps only its columns'],
+  ])('%s', (html, loss) => {
+    paste(html);
+    expect(losses).toEqual([loss]);
+  });
+});
+
+describe('content that is easily lost', () => {
+  const word = (list: string, marker: string, text: string) => `<p style="mso-list:${list}"><span style="mso-list:Ignore">${marker}<span>&nbsp; </span></span>${text}</p>`;
+
+  it.each([
+    ['rows without their table', '<tr><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr>', '| A | B |\n| C | D |\n'],
+    ['breaks in code', '<pre><code>let a=1;<br>let b=2;</code></pre>', '```\nlet a=1;\nlet b=2;\n```\n'],
+    ['lines of code in blocks', '<pre><div>a</div><div>  b</div></pre>', '```\na\n  b\n```\n'],
+    ['a break before further text', '<div>one<br>two<p>three</p></div>', 'one\\\ntwo\n\nthree\n'],
+    ['formatting of a whole block', '<p style="font-weight:bold;font-style:italic">Formatted</p>', '/*Formatted*/\n'],
+    ['formatting of a block with an exception', '<div style="font-weight:700"><p>a <span style="font-weight:400">b</span></p><p>c</p></div>', '*a* b\n\n*c*\n'],
+    ['the plain look of a heading', '<h2 style="font-weight:bold;font-style:italic">h</h2>', '== h\n'],
+    ['the name of a button', '<p>Click <button>Review</button> then OK</p>', 'Click Review then OK\n'],
+    ['two Word lists in a row', word('l0 level1 lfo1', '·', 'a') + word('l1 level1 lfo2', '1.', 'b') + word('l1 level1 lfo2', '2.', 'c'), '- a\n\n. b\n. c\n'],
+    ['part of a Word list with Roman numerals', word('l0 level1 lfo1', 'v.', 'a') + word('l0 level1 lfo1', 'vi.', 'b') + word('l0 level1 lfo1', 'vii.', 'c'), '{start=5}\ni. a\nii. b\niii. c\n'],
+    ['part of a Word list with letters', word('l0 level1 lfo1', 'i.', 'a') + word('l0 level1 lfo1', 'j.', 'b'), '{start=9}\na. a\nb. b\n'],
+    ['the state of a task with a struck text', '<ul><li style="text-decoration:line-through"><input type="checkbox" checked> done</li></ul>', '- [x] {~done~}\n'],
+    ['the state of a struck Google Docs task', '<ul><li role="checkbox" aria-checked="true" style="text-decoration:line-through"><img src="box.png"><p role="presentation">done</p></li></ul>', '- [x] {~done~}\n'],
+    ['code below a toolbar', '<div><div class="toolbar"><button aria-label="Copy code">Copy</button></div><pre>code</pre></div>', '```\ncode\n```\n'],
+    ['code below several buttons', '<div><button>Copy</button><span><button>Expand</button></span><pre>code</pre></div>', '```\ncode\n```\n'],
+    ['a button named behind formatted text', '<p><span>Click </span><button>Run</button></p><button>Copy</button><pre>code</pre>', 'Click Run\n\n```\ncode\n```\n'],
+    ['a button named right above code', '<div>Click <button>Run</button><pre>code</pre></div>', 'Click Run\n\n```\ncode\n```\n'],
+    ['code between a toolbar and text', '<div><div class="toolbar"><button>Copy</button></div><pre>code</pre>End.</div>', '```\ncode\n```\n\nEnd.\n'],
+    ['a button named in a wrapper above code', '<p>Click <span><button>Run</button></span> now</p><pre>code</pre>', 'Click Run now\n\n```\ncode\n```\n'],
+    ['a long Word list with letters', ['z', 'aa', 'bb', 'cc'].map(marker => word('l0 level1 lfo1', `${marker}.`, marker)).join(''), 'z. z\na. aa\na. bb\na. cc\n'],
+    ['a button named above code', '<div><p>Click <button>Run</button></p><pre>code</pre></div>', 'Click Run\n\n```\ncode\n```\n'],
+    ['Word items with full numbers', word('l0 level1 lfo1', '1.', 'a') + word('l0 level2 lfo1', '1.1.', 'b') + word('l0 level2 lfo1', '1.2.', 'c') + word('l0 level1 lfo1', '2.', 'd'), '. a\n  . b\n  . c\n. d\n'],
+  ])('%s', (_, html, expected) => {
+    expect(paste(html)).toBe(expected);
+    expect(losses).toEqual([]);
+  });
+
+  it('a picture and a second paragraph in a checkbox item', () => {
+    const source = paste('<ul><li role="checkbox" aria-checked="true"><img src="box.png"><p role="presentation">a <img src="a.png" alt="x"></p><p role="presentation">b</p></li></ul>');
+    expect(source).toBe('- [x] a ![x](a.png)\n\n  b\n');
+  });
+
+  it('a linked video is reported', () => {
+    expect(paste('<p>Watch <a href="x"><video src="v.mp4"></video></a> here</p>')).toContain('Watch');
+    expect(losses).toContain('video has no form in Carve and is left out');
+  });
+
+  it('nonbreaking spaces get no space beside them', () => {
+    expect(paste('<span>&nbsp;w&nbsp;</span>', 'ab\n', 'a')).not.toMatch(/ /);
+  });
+
+  it('rows pasted into a table fill its cells', () => {
+    expect(paste('<tr><td>1</td><td>2</td></tr>', '| a | b |\n| c | d |\n', 'a')).toBe('| 1 | 2 |\n| c | d |\n');
+  });
+
+  it('the selection stays when nothing can be pasted', () => {
+    paste('', 'StartEnd\n');
+    editor.commands.setTextSelection({ from: 1, to: 6 });
+    editor.view.pasteHTML('<video src="v.mp4"></video>', new Event('paste') as ClipboardEvent);
+    expect(editorToCarve(editor)).toBe('StartEnd\n');
+    expect(losses).toEqual(['video has no form in Carve and is left out']);
+    editor.view.pasteHTML('<p>x</p>', new Event('paste') as ClipboardEvent);
+    expect(editorToCarve(editor)).toBe('xEnd\n');
+  });
+
+  it('a plain paste into code clears the last report', () => {
+    paste('<video src="v.mp4"></video>', '```\ncode\n```\n', 'code');
+    editor.view.pasteText('x', new Event('paste') as ClipboardEvent);
+    expect(losses).toEqual([]);
+    expect(editorToCarve(editor)).toBe('```\ncodex\n```\n');
+  });
+
+  it('a list joins the place it is dropped at, not the one of the caret', () => {
+    paste('', '- item\n\nStartEnd\n');
+    editor.commands.setTextSelection(4);
+    let at = -1;
+    editor.state.doc.descendants((node, pos) => { if (node.text === 'StartEnd') at = pos + 5; });
+    const parser = editor.view.someProp('clipboardParser');
+    const dom = document.createElement('div');
+    dom.innerHTML = '<ul><li>a</li><li>b</li></ul>';
+    let slice = parser!.parseSlice(dom, { context: editor.state.doc.resolve(at) });
+    slice = Slice.maxOpen(slice.content);
+    editor.view.someProp('transformPasted', transform => { slice = transform(slice, editor.view, false); });
+    expect([slice.openStart, slice.openEnd]).toEqual([0, 0]);
+  });
+});

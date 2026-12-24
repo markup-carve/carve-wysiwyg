@@ -52,6 +52,10 @@ list tables alike. A pasted table with lists, several paragraphs or other blocks
 in its cells becomes a list table (`::: list-table`), shown and edited as a
 table. Anything in the editor that Carve source cannot hold is listed under
 **Validation** as "Not saved as shown".
+Text pasted from Word, Google Docs, LibreOffice or a web page goes through the
+engine's HTML importer, so lists, checkboxes, captions, cell alignment and image
+sizes are kept. Colors, fonts, classes and page layout are left out. Content that
+Carve has no form for, such as a video, is listed as "Not pasted as shown".
 Single fenced code blocks are available directly from the **Code block** toolbar
 button with language and source fields; related multi-language examples remain
 available as **Code group** in the structure palette. Preview fences provide

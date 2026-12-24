@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Editor } from '@tiptap/core';
 import { carveCommentCount, carveHeadingTargets, carveToHtmlRaw } from '../src/carve-import';
-import { blockTableSource, createCarveEditor, editorToCarve, type SaveLoss } from '../src/editor';
+import { createCarveEditor, editorToCarve, type SaveLoss } from '../src/editor';
 
 let editor: Editor;
 afterEach(() => editor.destroy());
@@ -13,8 +13,7 @@ function open(content: string): Editor {
 }
 
 function paste(html: string): boolean {
-  const event = { clipboardData: { getData: (type: string) => (type === 'text/html' ? html : '') } } as unknown as ClipboardEvent;
-  return editor.view.someProp('handlePaste', handle => handle(editor.view, event, editor.state.selection.content())) ?? false;
+  return editor.view.pasteHTML(html, new Event('paste') as ClipboardEvent);
 }
 
 const TABLE = '<table><tr><th>A</th><th>B</th></tr><tr><td><ul><li>x</li><li>y</li></ul></td><td>2</td></tr></table>';
@@ -31,10 +30,10 @@ describe('pasting a table with blocks in its cells', () => {
     expect(preview.replace(/\s+/g, '')).toContain('<td><ul><li>x</li><li>y</li></ul></td>');
   });
 
-  it('leaves a table with plain cells to the editor', () => {
-    for (const cell of ['x', '<p>x</p>', '<div>x</div>', '<div><div>x</div></div>', 'a <b>c</b>']) expect(blockTableSource(TABLE.replace(/<ul>.*<\/ul>/, cell)), cell).toBeNull();
-    expect(blockTableSource('<ul><li>x</li></ul>')).toBeNull();
+  it.each(['x', '<p>x</p>', '<div>x</div>', '<div><div>x</div></div>', '<b>x</b>'])('keeps a table with the plain cell %s a pipe table', cell => {
     open('');
+    paste(TABLE.replace(/<ul>.*<\/ul>/, cell));
+    expect(editorToCarve(editor)).toMatch(/^\|= A \|= B \|\n\| \*?x\*? \| 2 \|\n$/);
   });
 
   it.each(['<p>First</p><p>Second</p>', 'First<p>Second</p>', '<p>First</p><div>Second</div>', '<div><div>First</div><div>Second</div></div>', '<pre>First\nSecond</pre>'])('keeps the blocks of %s', cell => {
