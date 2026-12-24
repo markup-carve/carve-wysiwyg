@@ -103,8 +103,9 @@ function readStyles(root: HTMLElement): void {
   }
 }
 
-/** The number that a list marker of letters stands for, as `i.` is both the first and the ninth. */
-const alphaValue = (letters: string): number => [...letters.toLowerCase()].reduce((sum, letter) => sum * 26 + letter.charCodeAt(0) - 96, 0);
+/** The number that a list marker of letters stands for, as `i.` is both the first and the ninth. Word counts z, aa, bb. */
+const alphaValue = (letters: string): number =>
+  (/^(.)\1*$/i.test(letters) ? (letters.length - 1) * 26 + letters.toLowerCase().charCodeAt(0) - 96 : NaN);
 function romanValue(letters: string): number {
   if (!/^(?=.)m*(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$/i.test(letters)) return NaN;
   const values = [...letters.toLowerCase()].map(letter => ({ i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 })[letter] ?? 0);
@@ -144,7 +145,7 @@ function readWordLists(root: HTMLElement): void {
     if (previous === null || paragraph.previousElementSibling !== previous) open = [];
     while (open.length && open[open.length - 1].level > level) open.pop();
     let top: (typeof open)[number] | undefined = open[open.length - 1];
-    if (top?.level === level && (top.id !== id || valueOf(top.roman) !== top.next)) {
+    if (top?.level === level && (top.id !== id || !Object.is(valueOf(top.roman), top.next))) {
       open.pop();
       top = open[open.length - 1];
     }
@@ -152,7 +153,7 @@ function readWordLists(root: HTMLElement): void {
       const roman = letters !== undefined && countsRoman(items, index);
       const start = valueOf(roman);
       const list = paragraph.ownerDocument.createElement(start === null ? 'ul' : 'ol');
-      if (start !== null && start !== 1) list.setAttribute('start', String(start));
+      if (start !== null && start !== 1 && !Number.isNaN(start)) list.setAttribute('start', String(start));
       if (letters !== undefined) {
         const type = roman ? 'i' : 'a';
         list.setAttribute('type', letters === letters.toLowerCase() ? type : type.toUpperCase());
@@ -212,10 +213,20 @@ function readCode(root: HTMLElement): void {
 /** Whether a button is a control of a code block, such as the one to copy it, and no part of a text. */
 function servesCode(button: Element): boolean {
   if (button.closest('pre')) return true;
-  if (Array.from(button.parentElement?.childNodes ?? []).some(node => node.nodeType === 3 && node.textContent?.trim())) return false;
+  const onlyButtons = (element: Element): boolean => element.matches('button')
+    || !!element.querySelector('button') && Array.from(element.childNodes).every(node => (node.nodeType === 1 ? onlyButtons(node as Element) || !node.textContent?.trim() : !node.textContent?.trim()));
   let part = button;
-  while (part.parentElement && !part.parentElement.querySelector('pre')) part = part.parentElement;
-  return [part.previousElementSibling, part.nextElementSibling].some(beside => beside?.matches('pre') || beside?.querySelector('pre'));
+  for (;;) {
+    const { parentElement } = part;
+    if (!parentElement || Array.from(parentElement.childNodes).some(node => node.nodeType === 3 && node.textContent?.trim())) return false;
+    if (parentElement.querySelector('pre')) break;
+    part = parentElement;
+  }
+  return (['previousElementSibling', 'nextElementSibling'] as const).some(side => {
+    let beside = part[side];
+    while (beside && onlyButtons(beside)) beside = beside[side];
+    return !!beside && (beside.matches('pre') || !!beside.querySelector('pre'));
+  });
 }
 
 function readTables(root: HTMLElement): void {
@@ -239,10 +250,9 @@ export function cleanPaste(root: HTMLElement): PasteLoss[] {
   while (comments.nextNode()) found.push(comments.currentNode);
   found.forEach(node => node.parentNode?.removeChild(node));
   all(root, 'style, script, meta, link, title, base, noscript, template, br.Apple-interchange-newline, a[href^="#"] svg, svg[aria-hidden="true"]').forEach(element => element.remove());
-  for (const button of all(root, 'button')) {
-    if (servesCode(button)) button.remove();
-    else unwrap(button);
-  }
+  const controls = all(root, 'button').filter(servesCode);
+  controls.forEach(button => button.remove());
+  all(root, 'button').forEach(unwrap);
   readCode(root);
   readStyles(root);
   readLists(root, office);

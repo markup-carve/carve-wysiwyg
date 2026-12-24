@@ -126,6 +126,9 @@ describe('content that is easily lost', () => {
     ['the state of a task with a struck text', '<ul><li style="text-decoration:line-through"><input type="checkbox" checked> done</li></ul>', '- [x] {~done~}\n'],
     ['the state of a struck Google Docs task', '<ul><li role="checkbox" aria-checked="true" style="text-decoration:line-through"><img src="box.png"><p role="presentation">done</p></li></ul>', '- [x] {~done~}\n'],
     ['code below a toolbar', '<div><div class="toolbar"><button aria-label="Copy code">Copy</button></div><pre>code</pre></div>', '```\ncode\n```\n'],
+    ['code below several buttons', '<div><button>Copy</button><span><button>Expand</button></span><pre>code</pre></div>', '```\ncode\n```\n'],
+    ['a button named in a wrapper above code', '<p>Click <span><button>Run</button></span> now</p><pre>code</pre>', 'Click Run now\n\n```\ncode\n```\n'],
+    ['a long Word list with letters', ['z', 'aa', 'bb', 'cc'].map(marker => word('l0 level1 lfo1', `${marker}.`, marker)).join(''), 'z. z\na. aa\na. bb\na. cc\n'],
     ['a button named above code', '<div><p>Click <button>Run</button></p><pre>code</pre></div>', 'Click Run\n\n```\ncode\n```\n'],
     ['Word items with full numbers', word('l0 level1 lfo1', '1.', 'a') + word('l0 level2 lfo1', '1.1.', 'b') + word('l0 level2 lfo1', '1.2.', 'c') + word('l0 level1 lfo1', '2.', 'd'), '. a\n  . b\n  . c\n. d\n'],
   ])('%s', (_, html, expected) => {
