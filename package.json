@@ -15,7 +15,7 @@
   "dependencies": {
     "@markup-carve/carve": "0.2.3",
     "@markup-carve/carve-css": "0.2.1",
-    "@markup-carve/carve-grammars": "0.2.9",
+    "@markup-carve/carve-grammars": "github:markup-carve/carve-grammars#9436e485354fedfb24e8d185585b4e86f706cf6f",
     "@tiptap/core": "^3.35.1",
     "@tiptap/extension-code-block": "^3.35.1",
     "@tiptap/extension-highlight": "^3.35.1",
