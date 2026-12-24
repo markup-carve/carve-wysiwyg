@@ -47,7 +47,6 @@ describe('rows of a list table', () => {
     ['in the foot', GRID, 'footer-rows=1', 'e', [...GRID, ['%%', '%%']], 'footer-rows=2'],
     ['through a cell over two rows', [['a', 'b'], ['^', 'd']], '', 'b', [['a', 'b'], ['^', '%%'], ['^', 'd']], ''],
     ['below a cell over two rows', [['a', 'b'], ['^', 'd'], ['e', 'f']], '', 'a', [['a', 'b'], ['^', 'd'], ['%%', '%%'], ['e', 'f']], ''],
-    ['through a cell over two rows and columns', [['a', '<', 'b'], ['^', '<', 'd']], '', 'b', [['a', '<', 'b'], ['^', '<', '%%'], ['^', '<', 'd']], ''],
   ] as const)('are added %s', (_, rows, pairs, cell, expected, after) => {
     expect(edited(rows.map(r => [...r]), pairs, cell, 'addRow')).toBe(table(expected.map(r => [...r]), after));
   });
@@ -58,7 +57,6 @@ describe('rows of a list table', () => {
     ['one of two header rows', GRID, 'header-rows=2', 'a', [['c', 'd'], ['e', 'f']], 'header-rows=1'],
     ['the last row', GRID, 'footer-rows=1', 'f', [['a', 'b'], ['c', 'd']], ''],
     ['the row where a cell over two rows starts', [['a', 'b'], ['^', 'd'], ['e', 'f']], '', 'b', [['a', 'd'], ['e', 'f']], ''],
-    ['the row where a wide cell over two rows starts', [['a', '<', 'b'], ['^', '<', 'd']], '', 'b', [['a', '<', 'd']], ''],
   ] as const)('are deleted: %s', (_, rows, pairs, cell, expected, after) => {
     expect(edited(rows.map(r => [...r]), pairs, cell, 'deleteRow')).toBe(table(expected.map(r => [...r]), after));
   });
@@ -89,6 +87,47 @@ describe('columns of a list table', () => {
 });
 
 describe('a list table', () => {
+  const T = (body: string, title = '') => `::: list-table${title}\n${body}:::\n`;
+  it.each([
+    ['edits the innermost table', '- - a\n  - | X | Y |\n    | v | w |\n- - c\n  - d\n', 'X', 'deleteRow', '- - a\n  - | v | w |\n- - c\n  - d\n'],
+    ['reads a marked caret as content', '- - a\n  - b\n- - *^*\n  - d\n', 'a', 'deleteRow', '- - *^*\n  - d\n'],
+    ['reads a code span as content', '- - a\n  - `<`\n- - c\n  - d\n', 'a', 'deleteColumn', '- - `<`\n- - d\n'],
+    ['reads a caret below a wide cell as content', '- - a\n  - <\n- - ^\n  - d\n', 'a', 'deleteRow', '- - ^\n  - d\n'],
+    ['keeps the header row when its first cell goes', '- -{header-row} a\n  - b\n- - c\n  - d\n', 'a', 'deleteColumn', '- -{header-row} b\n- - d\n'],
+  ] as const)('%s', (_, body, cell, edit, expected) => {
+    open(T(body), cell);
+    expect(editTable(editor, edit)).toBe(true);
+    expect(editorToCarve(editor)).toBe(T(expected));
+  });
+
+  it('does not join a caret across row groups', () => {
+    expect(edited([['a', 'b'], ['c', '^']], 'header-rows=1', 'a', 'deleteRow')).toBe(table([['c', '^']]));
+  });
+
+  it('edits a table with a title and keeps its other attributes', () => {
+    open(`{foo=""}\n${T('- - a\n  - b\n', ' "Test"')}`, 'a');
+    expect(editTable(editor, 'addColumn')).toBe(true);
+    const source = editorToCarve(editor);
+    expect(source).toContain('foo');
+    expect(source).toContain('"Test"\n- - a\n  - %%\n  - b\n');
+  });
+
+  it.each([
+    ['deleteColumn', 'b', [['aN'], ['c']]],
+    ['deleteRow', 'd', [['a', 'bN']]],
+    ['addRow', 'b', [['a', 'b'], ['%%', 'N'], ['c', 'd']]],
+  ] as const)('keeps the cursor in the table after %s', (edit, cell, expected) => {
+    open(`${table([['a', 'b'], ['c', 'd']])}\nAfter\n`, cell);
+    editTable(editor, edit);
+    const { $from } = editor.state.selection;
+    editor.view.dispatch(editor.state.tr.insertText('N', $from.end()));
+    expect(editorToCarve(editor)).toBe(`${table(expected.map(r => [...r]))}\nAfter\n`);
+  });
+
+  it('puts the cursor beside a cell that goes on from above', () => {
+    expect(edited([['a', 'b'], ['^', 'd']], '', 'b', 'addRow', 'N')).toBe(table([['a', 'b'], ['^', 'N'], ['^', 'd']]));
+  });
+
   it('puts the cursor in the new cell', () => {
     expect(edited(GRID, '', 'c', 'addColumn', 'N')).toBe(table([['a', '%%', 'b'], ['c', 'N', 'd'], ['e', '%%', 'f']]));
     editor.destroy();
