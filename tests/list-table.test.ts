@@ -113,6 +113,20 @@ describe('a list table', () => {
     expect(shown(T(expected))).toBe(1);
   });
 
+  it('keeps a merge beside a caret that has to become literal text', () => {
+    open(T('- - a\n  - <\n- - ^\n  - <\n'), 'a');
+    editTable(editor, 'addRow');
+    expect(editorToCarve(editor)).toBe(T('- - a\n  - <\n- - %%\n  - %%\n- - !`^`\n  - <\n'));
+  });
+
+  it.each(['***', '%% note'])('does not select %s, which typing would replace', block => {
+    open(T(`- - a\n- - ${block}\n`), 'a');
+    editTable(editor, 'deleteRow');
+    editor.view.dispatch(editor.state.tr.insertText('N'));
+    expect(editorToCarve(editor)).toContain(block);
+    expect(editorToCarve(editor)).toContain('N');
+  });
+
   it('puts the cursor in the text of a cell that starts with a list', () => {
     open(T('- - a\n  - b\n- - c\n  - - x\n    - y\n'), 'b');
     editTable(editor, 'deleteRow');

@@ -44,7 +44,8 @@ export const openEmptyCells = (json: JSONContent): JSONContent => mapCells(json,
 
 /** How a cell joins another one (C2-X-076): `<` the cell to its left, `^` the cell above, or neither. */
 type Span = '<' | '^' | null;
-interface Cell { pos: number; node: ProseMirrorNode; span: Span }
+/** `clash` marks a cell that has to stay text and would join another one as it is written. */
+interface Cell { pos: number; node: ProseMirrorNode; span: Span; clash?: boolean }
 interface Row { pos: number; node: ProseMirrorNode; cells: Cell[] }
 interface Grid { rows: Row[]; head: number; foot: number }
 
@@ -65,8 +66,11 @@ function markOf(item: ProseMirrorNode): Span {
 const headerRow = (item: ProseMirrorNode | undefined): [string, string] | undefined =>
   (item?.attrs.carve as CarveData | null | undefined)?.attrs?.keyValues?.find(([key]) => key === 'header-row');
 
-/** The rows and cells of a list table with every mark resolved, or null where its list is not rows of cells. */
-function readGrid(table: ProseMirrorNode, tablePos: number): Grid | null {
+/**
+ * The rows and cells of a list table with every mark resolved, or null where its list is not rows of cells. A mark at
+ * a position in `text` joins nothing.
+ */
+function readGrid(table: ProseMirrorNode, tablePos: number, text?: Set<number>): Grid | null {
   const list = table.lastChild;
   const titled = table.childCount === 2 && table.firstChild?.type.name === 'carveTitle';
   if (!list || !LISTS.includes(list.type.name) || (table.childCount !== 1 && !titled)) return null;
@@ -94,9 +98,12 @@ function readGrid(table: ProseMirrorNode, tablePos: number): Grid | null {
     const over = starts ? [] : rows[row - 1].cells;
     cells.forEach((cell, column) => {
       const mark = markOf(cell.node);
-      if (mark === '<' && column > 0 && cells[column - 1].span !== '^') cell.span = '<';
+      let span: Span = null;
+      if (mark === '<' && column > 0 && cells[column - 1].span !== '^') span = '<';
       // A cell over several columns has no cells below it that could join.
-      if (mark === '^' && over[column] && over[column].span !== '<' && over[column + 1]?.span !== '<') cell.span = '^';
+      if (mark === '^' && over[column] && over[column].span !== '<' && over[column + 1]?.span !== '<') span = '^';
+      if (span && text?.has(cell.pos)) cell.clash = true;
+      else cell.span = span;
     });
   });
   return { rows, head, foot };
@@ -153,15 +160,16 @@ function finish(tr: Transaction, before: Place, row: number, column: number, mov
   const { tablePos } = before;
   const text = new Set(moved.map(pos => tr.mapping.map(pos)));
   for (const { pos, node, span } of before.rows.flatMap(({ cells }) => cells)) {
+    if (span || !markOf(node)) continue;
     const now = tr.mapping.mapResult(pos);
-    if (markOf(node) && !span && !now.deleted) text.add(now.pos);
+    if (!now.deleted) text.add(now.pos);
   }
   const { carveInline } = tr.doc.type.schema.nodes;
-  const cells = readGrid(tr.doc.nodeAt(tablePos)!, tablePos)!.rows.flatMap(row => row.cells);
-  for (const { pos, node, span } of cells.reverse()) {
+  const cells = readGrid(tr.doc.nodeAt(tablePos)!, tablePos, text)!.rows.flatMap(row => row.cells);
+  for (const { pos, node, span, clash } of cells.reverse()) {
     const mark = markOf(node);
     // The text of the item starts behind the openings of the item and its paragraph.
-    if (mark && span && text.has(pos)) tr.replaceWith(pos + 2, pos + 3, carveInline.create({ carve: { type: 'literal_inline', value: mark } }));
+    if (mark && clash) tr.replaceWith(pos + 2, pos + 3, carveInline.create({ carve: { type: 'literal_inline', value: mark } }));
     else if (mark && !span && !text.has(pos)) tr.delete(pos + 2, pos + 3);
   }
   const rows = readGrid(tr.doc.nodeAt(tablePos)!, tablePos)!.rows;
@@ -170,9 +178,13 @@ function finish(tr: Transaction, before: Place, row: number, column: number, mov
   while (rows[y].cells[x].span === '^') y--;
   while (rows[y].cells[x].span === '<') x--;
   const { pos, node } = rows[y].cells[x];
-  // The kit's empty paragraph in front of a cell that starts with another block is not shown.
-  const lead = node.childCount > 1 && node.child(0).type.name === 'paragraph' && node.child(0).childCount === 0 ? node.child(0).nodeSize : 0;
-  return tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 1 + lead))).scrollIntoView();
+  // The kit's empty paragraph in front of a cell that starts with another block is not shown, so any other text goes first.
+  let at: number | null = null;
+  node.descendants((child, offset) => {
+    if (at === null && child.isTextblock && (offset > 0 || child.childCount > 0)) at = pos + 1 + offset + 1;
+    return at === null;
+  });
+  return tr.setSelection(TextSelection.create(tr.doc, at ?? pos + 2)).scrollIntoView();
 }
 
 export type TableEdit = 'addRow' | 'deleteRow' | 'addColumn' | 'deleteColumn';
