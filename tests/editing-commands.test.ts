@@ -99,14 +99,16 @@ describe('right after loading', () => {
     expect(editorToCarve(editor)).toBe(content.replace('Body', '= Body'));
   });
 
-  it('reports a cursor left in a tab panel the reader switched away from', () => {
+  it('moves the cursor into the tab panel the reader switches to', () => {
     const element = document.createElement('div');
     const content = ':::: tabs\n::: tab "One"\n|= A |\n| a |\n:::\n\n::: tab "Two"\nBody\n:::\n::::\n';
     editor = createCarveEditor({ element, content });
     setCarveDocument(editor, carveToEditorDocument(content));
     expect(selectionHidden(editor)).toBe(false);
     element.querySelectorAll<HTMLElement>('[role="tab"]')[1].click();
-    expect(selectionHidden(editor)).toBe(true);
+    expect(selectionHidden(editor)).toBe(false);
+    editor.commands.toggleHeading({ level: 1 });
+    expect(editorToCarve(editor)).toBe(content.replace('Body', '= Body'));
   });
 
   it('shows the tab panel that holds the cursor', () => {
