@@ -47,6 +47,11 @@ YAML/TOML; a selection-aware attribute inspector, which also sets a task item's 
 live lint findings with source-range navigation; and an explicit
 source-normalization diff. These controls generate Carve source, which the kit
 loads like an imported document.
+The **+ Row**, **− Row**, **+ Col** and **− Col** buttons edit pipe tables and
+list tables alike. A pasted table with lists, several paragraphs or other blocks
+in its cells becomes a list table (`::: list-table`), shown and edited as a
+table. Anything in the editor that Carve source cannot hold is listed under
+**Validation** as "Not saved as shown".
 Single fenced code blocks are available directly from the **Code block** toolbar
 button with language and source fields; related multi-language examples remain
 available as **Code group** in the structure palette. Preview fences provide

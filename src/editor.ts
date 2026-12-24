@@ -6,6 +6,7 @@
  * engine's writer, so divs, titles, attributes, fence info and task states keep
  * their structure after an edit.
  */
+import { editListTable, fillEmptyCells, ListTableView, openEmptyCells, type TableEdit } from './list-table';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { isHistoryTransaction } from '@tiptap/pm/history';
 import type { EditorView } from '@tiptap/pm/view';
@@ -20,7 +21,7 @@ import { CarveCodeHighlight } from './code-highlight';
 export interface CarveEditorOptions {
   element: HTMLElement;
   content?: string;
-  onUpdate?: (carve: string) => void;
+  onUpdate?: (carve: string, losses: SaveLoss[]) => void;
 }
 
 /** A Carve document prepared for the editor: its source and the kit's ProseMirror document. */
@@ -49,14 +50,18 @@ const CarveShortcuts = Extension.create({
   },
 });
 
-export const EDITOR_EXTENSIONS: Extensions = [
+export const EDITOR_EXTENSIONS: Extensions = [ListTableView, 
   CarveKit,
   CarveShortcuts,
   CarveCodeHighlight,
 ];
 
-/** Carve source for a kit document; a tree the writer cannot spell is written with its loss report dropped. */
-function writeDocument(json: JSONContent, source?: string): string {
+/** Something the editor shows that Carve source cannot hold, as the engine reports it. */
+export type SaveLoss = Pick<carve.Diagnostic, 'code' | 'message' | 'path'>;
+
+/** Carve source for a kit document. A tree the writer cannot spell is written in the nearest form, and `losses` takes its report. */
+function writeDocument(document: JSONContent, source?: string, losses: SaveLoss[] = []): string {
+  const json = fillEmptyCells(document);
   try {
     if (source !== undefined) {
       const edited = preserveSingleTextEdit(json, source);
@@ -65,7 +70,9 @@ function writeDocument(json: JSONContent, source?: string): string {
     return serializeToCarve(json, { engine: carve, source });
   } catch (error) {
     if (!(error instanceof carve.CarveWriteError)) throw error;
-    return carve.writeWithDiagnostics(proseMirrorToTree(json) as never).source;
+    const written = carve.writeWithDiagnostics(proseMirrorToTree(json) as never);
+    losses.push(...written.diagnostics);
+    return written.source;
   }
 }
 
@@ -105,7 +112,7 @@ function preserveSingleTextEdit(json: JSONContent, source: string): string | nul
 
 /** Carve source prepared for the editor. */
 export function carveToEditorDocument(source: string): EditorDocument {
-  return { source, content: carveToProseMirror(source, { engine: carve }) };
+  return { source, content: openEmptyCells(carveToProseMirror(source, { engine: carve })) };
 }
 
 /** Canonical markup the editor writes for `source`: the engine's writer over the kit's tree. */
@@ -115,7 +122,31 @@ export function canonicalCarve(source: string): string {
 
 /** Carve source for HTML pasted or dropped from elsewhere, through the engine's HTML importer with raw HTML off. */
 export function htmlToCarve(html: string): string {
-  return importDocument(html, { from: 'html', rawHtml: false }).source;
+  return importDocument(html, { from: 'html', rawHtml: false, listTable: true }).source;
+}
+
+/** The source of pasted `html` when a table in it has cells with blocks, which a pipe table would flatten into one line. */
+export function blockTableSource(html: string): string | null {
+  if (!/<t[dh]\b/i.test(html)) return null;
+  const page = new DOMParser().parseFromString(html, 'text/html');
+  // Mail and office programs wrap the text of a cell in divs, which mean a paragraph there.
+  // One with an id, a class or a language says more than that and stays.
+  const isLayout = ({ name, value }: Attr): boolean => name === 'style' || name === 'align' || (name === 'dir' && value === 'ltr');
+  Array.from(page.querySelectorAll('td div, th div')).reverse().forEach(div => {
+    if (!Array.from(div.attributes).every(isLayout)) return;
+    if (div.querySelector('p, div, ul, ol, dl, pre, blockquote, table, h1, h2, h3, h4, h5, h6, hr')) {
+      div.replaceWith(...div.childNodes);
+      return;
+    }
+    const paragraph = page.createElement('p');
+    paragraph.append(...div.childNodes);
+    div.replaceWith(paragraph);
+  });
+  const source = htmlToCarve(page.documentElement.outerHTML);
+  // The importer writes such a table as a list table, and it alone knows which cells need one.
+  const isListTable = (node: { type: string; attrs?: { classes?: readonly string[] }; children?: readonly unknown[] }): boolean =>
+    (node.type === 'div' && (node.attrs?.classes?.includes('list-table') ?? false)) || (node.children ?? []).some(child => isListTable(child as typeof node));
+  return isListTable(carve.parse(source) as never) ? source : null;
 }
 
 /** The source each editor was loaded from: an unedited document writes it back byte for byte. */
@@ -125,6 +156,19 @@ function revealSourcePanels(view: EditorView): boolean {
   const tabs = hiddenPanelTabs(view);
   tabs.forEach(tab => tab.click());
   return tabs.length > 0;
+}
+
+/** Add or delete a row or a column at the cursor, in a pipe table or a list table. */
+export function editTable(editor: Editor, edit: TableEdit): boolean {
+  if (selectionHidden(editor)) return false;
+  const tr = editListTable(editor.state, edit);
+  if (tr !== null) {
+    editor.view.dispatch(tr);
+    editor.view.focus();
+    return true;
+  }
+  const chain = editor.chain().focus();
+  return { addRow: () => chain.addRowAfter(), deleteRow: () => chain.deleteRow(), addColumn: () => chain.addColumnAfter(), deleteColumn: () => chain.deleteColumn() }[edit]().run();
 }
 
 /** Whether the selection sits in a tab panel that is not shown, for example after the reader clicked another tab. */
@@ -172,6 +216,11 @@ export function createCarveEditor(opts: CarveEditorOptions): Editor {
         if (event.key === 'Enter') revealSelectedMetadata(view);
         return false;
       },
+      handlePaste(view, event) {
+        const html = event.clipboardData?.getData('text/html') ?? '';
+        const source = view.state.selection.$from.parent.type.spec.code ? null : blockTableSource(html);
+        return source !== null && insertCarve(editor, source);
+      },
     },
     onTransaction: ({ editor, transaction }) => {
       if (transaction.selectionSet && transaction.scrolledIntoView || isHistoryTransaction(transaction)) {
@@ -184,7 +233,8 @@ export function createCarveEditor(opts: CarveEditorOptions): Editor {
       if (sourceHistory.has(transaction)) revealSelectedMetadata(editor.view);
     },
     onUpdate: ({ editor }) => {
-      opts.onUpdate?.(editorToCarve(editor));
+      const losses: SaveLoss[] = [];
+      opts.onUpdate?.(editorToCarve(editor, losses), losses);
     },
   });
   editor.on('beforeTransaction', ({ transaction }) => {
@@ -404,9 +454,9 @@ export function inspectedNode(editor: Editor) {
   return inspectorTarget(editor).node;
 }
 
-/** Serialize the current editor document to Carve markup. */
-export function editorToCarve(editor: Editor): string {
-  return writeDocument(editor.getJSON(), loaded.get(editor));
+/** Serialize the current editor document to Carve markup. `losses` takes what the source cannot hold. */
+export function editorToCarve(editor: Editor, losses?: SaveLoss[]): string {
+  return writeDocument(editor.getJSON(), loaded.get(editor), losses);
 }
 
 /** A node's kit `carve` attribute with its tree `id` and classes (space-separated) replaced; empty values remove them. */
