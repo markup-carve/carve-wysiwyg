@@ -121,6 +121,12 @@ describe('content that is easily lost', () => {
     ['the plain look of a heading', '<h2 style="font-weight:bold;font-style:italic">h</h2>', '== h\n'],
     ['the name of a button', '<p>Click <button>Review</button> then OK</p>', 'Click Review then OK\n'],
     ['two Word lists in a row', word('l0 level1 lfo1', '·', 'a') + word('l1 level1 lfo2', '1.', 'b') + word('l1 level1 lfo2', '2.', 'c'), '- a\n\n. b\n. c\n'],
+    ['part of a Word list with Roman numerals', word('l0 level1 lfo1', 'v.', 'a') + word('l0 level1 lfo1', 'vi.', 'b') + word('l0 level1 lfo1', 'vii.', 'c'), '{start=5}\ni. a\nii. b\niii. c\n'],
+    ['part of a Word list with letters', word('l0 level1 lfo1', 'i.', 'a') + word('l0 level1 lfo1', 'j.', 'b'), '{start=9}\na. a\nb. b\n'],
+    ['the state of a task with a struck text', '<ul><li style="text-decoration:line-through"><input type="checkbox" checked> done</li></ul>', '- [x] {~done~}\n'],
+    ['the state of a struck Google Docs task', '<ul><li role="checkbox" aria-checked="true" style="text-decoration:line-through"><img src="box.png"><p role="presentation">done</p></li></ul>', '- [x] {~done~}\n'],
+    ['code below a toolbar', '<div><div class="toolbar"><button aria-label="Copy code">Copy</button></div><pre>code</pre></div>', '```\ncode\n```\n'],
+    ['a button named above code', '<div><p>Click <button>Run</button></p><pre>code</pre></div>', 'Click Run\n\n```\ncode\n```\n'],
     ['Word items with full numbers', word('l0 level1 lfo1', '1.', 'a') + word('l0 level2 lfo1', '1.1.', 'b') + word('l0 level2 lfo1', '1.2.', 'c') + word('l0 level1 lfo1', '2.', 'd'), '. a\n  . b\n  . c\n. d\n'],
   ])('%s', (_, html, expected) => {
     expect(paste(html)).toBe(expected);

@@ -98,52 +98,76 @@ function readStyles(root: HTMLElement): void {
       ['sup', align === 'super', 'sup'], ['sub', align === 'sub', 'sub'],
     ];
     for (const [name, wanted, marked, reset] of marks) {
-      if (wanted && !element.closest(marked)) markText(element, name, inner => inner.matches(`${marked}, pre`) || !!reset?.test(inner.getAttribute('style') ?? ''));
+      if (wanted && !element.closest(marked)) markText(element, name, inner => inner.matches(`${marked}, pre, input, li[role="checkbox"] > img:first-child`) || !!reset?.test(inner.getAttribute('style') ?? ''));
     }
   }
 }
 
+/** The number that a list marker of letters stands for, as `i.` is both the first and the ninth. */
+const alphaValue = (letters: string): number => [...letters.toLowerCase()].reduce((sum, letter) => sum * 26 + letter.charCodeAt(0) - 96, 0);
+function romanValue(letters: string): number {
+  if (!/^(?=.)m*(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$/i.test(letters)) return NaN;
+  const values = [...letters.toLowerCase()].map(letter => ({ i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 })[letter] ?? 0);
+  return values.reduce((sum, value, index) => sum + (value < (values[index + 1] ?? 0) ? -value : value), 0);
+}
+
+interface WordItem { paragraph: HTMLElement; level: number; id: string; digits?: string; letters?: string }
+
+function readWordItem(paragraph: HTMLElement): WordItem {
+  const style = paragraph.getAttribute('style') ?? '';
+  const label = all(paragraph, 'span').find(span => /mso-list:\s*ignore/i.test(span.getAttribute('style') ?? ''));
+  // The last part of a marker such as 1.2. counts the item.
+  const [, digits, letters] = /(?:(\d+)[.)]?|(?:^|\W)([a-z]+)[.)])$/i.exec(label?.textContent?.trim() ?? '') ?? [];
+  label?.remove();
+  return { paragraph, level: Number(/level(\d+)/i.exec(style)?.[1] ?? 1), id: style.match(/l\d+(?=\s+level)|lfo\d+/gi)?.join() ?? '', digits, letters };
+}
+
+/** Whether the letters of a list that starts at `items[index]` are Roman numerals. The next item tells. */
+function countsRoman(items: WordItem[], index: number): boolean {
+  const { id, level, letters = '' } = items[index];
+  const next = items.slice(index + 1).find(item => item.id !== id || item.level <= level);
+  if (next?.id === id && next.level === level && next.letters) {
+    if (romanValue(next.letters) === romanValue(letters) + 1) return true;
+    if (alphaValue(next.letters) === alphaValue(letters) + 1) return false;
+  }
+  return !Number.isNaN(romanValue(letters)) && (letters.length > 1 || /^i$/i.test(letters));
+}
+
 /** Word writes a list as paragraphs that start with their marker. */
 function readWordLists(root: HTMLElement): void {
-  const items = all(root, 'p').filter(element => /mso-list:\s*l\d+\s+level\d+/i.test(element.getAttribute('style') ?? ''));
+  const items = all(root, 'p').filter(element => /mso-list:\s*l\d+\s+level\d+/i.test(element.getAttribute('style') ?? '')).map(readWordItem);
   let previous: Element | null = null;
-  let open: Array<{ level: number; list: HTMLElement; id: string; next: number | null }> = [];
-  for (const paragraph of items) {
-    const page = paragraph.ownerDocument;
-    const level = Number(/level(\d+)/i.exec(paragraph.getAttribute('style') ?? '')?.[1] ?? 1);
-    const label = all(paragraph, 'span').find(span => /mso-list:\s*ignore/i.test(span.getAttribute('style') ?? ''));
-    const id = (paragraph.getAttribute('style') ?? '').match(/l\d+(?=\s+level)|lfo\d+/gi)?.join() ?? '';
-    // The last part of a marker such as 1.2. counts the item.
-    const [, digits, letters] = /(?:(\d+)[.)]?|(?:^|\W)([a-z]+)[.)])$/i.exec(label?.textContent?.trim() ?? '') ?? [];
-    const ordered = digits !== undefined || letters !== undefined;
-    label?.remove();
+  let open: Array<{ level: number; list: HTMLElement; id: string; roman: boolean; next: number | null }> = [];
+  for (const [index, { paragraph, level, id, digits, letters }] of items.entries()) {
+    const valueOf = (roman: boolean): number | null =>
+      (digits !== undefined ? Number(digits) : letters === undefined ? null : roman ? romanValue(letters) : alphaValue(letters));
     if (previous === null || paragraph.previousElementSibling !== previous) open = [];
     while (open.length && open[open.length - 1].level > level) open.pop();
     let top: (typeof open)[number] | undefined = open[open.length - 1];
-    if (top?.level === level && (top.id !== id || top.list.matches('ol') !== ordered || digits !== undefined && Number(digits) !== top.next)) {
+    if (top?.level === level && (top.id !== id || valueOf(top.roman) !== top.next)) {
       open.pop();
       top = open[open.length - 1];
     }
     if (!top || top.level < level) {
-      const list = page.createElement(ordered ? 'ol' : 'ul');
-      if (digits !== undefined && digits !== '1') list.setAttribute('start', digits);
+      const roman = letters !== undefined && countsRoman(items, index);
+      const start = valueOf(roman);
+      const list = paragraph.ownerDocument.createElement(start === null ? 'ul' : 'ol');
+      if (start !== null && start !== 1) list.setAttribute('start', String(start));
       if (letters !== undefined) {
-        const lower = letters === letters.toLowerCase();
-        const roman = /^i$/i.test(letters);
-        list.setAttribute('type', roman ? (lower ? 'i' : 'I') : lower ? 'a' : 'A');
-        const start = letters.toLowerCase().charCodeAt(0) - 96;
-        if (!roman && letters.length === 1 && start > 1) list.setAttribute('start', String(start));
+        const type = roman ? 'i' : 'a';
+        list.setAttribute('type', letters === letters.toLowerCase() ? type : type.toUpperCase());
       }
       if (top) (top.list.lastElementChild ?? top.list).append(list);
       else {
         paragraph.before(list);
         previous = list;
       }
-      top = { level, list, id, next: null };
+      top = { level, list, id, roman, next: null };
       open.push(top);
     }
-    top.next = digits === undefined ? null : Number(digits) + 1;
-    const item = page.createElement('li');
+    const value = valueOf(top.roman);
+    top.next = value === null ? null : value + 1;
+    const item = paragraph.ownerDocument.createElement('li');
     item.append(...paragraph.childNodes);
     paragraph.remove();
     top.list.append(item);
@@ -185,6 +209,15 @@ function readCode(root: HTMLElement): void {
   }
 }
 
+/** Whether a button is a control of a code block, such as the one to copy it, and no part of a text. */
+function servesCode(button: Element): boolean {
+  if (button.closest('pre')) return true;
+  if (Array.from(button.parentElement?.childNodes ?? []).some(node => node.nodeType === 3 && node.textContent?.trim())) return false;
+  let part = button;
+  while (part.parentElement && !part.parentElement.querySelector('pre')) part = part.parentElement;
+  return [part.previousElementSibling, part.nextElementSibling].some(beside => beside?.matches('pre') || beside?.querySelector('pre'));
+}
+
 function readTables(root: HTMLElement): void {
   for (const cell of all(root, 'td, th')) {
     const align = (element: Element): string => styleOf(element, 'text-align') || (element.getAttribute('align') ?? '').toLowerCase();
@@ -206,9 +239,8 @@ export function cleanPaste(root: HTMLElement): PasteLoss[] {
   while (comments.nextNode()) found.push(comments.currentNode);
   found.forEach(node => node.parentNode?.removeChild(node));
   all(root, 'style, script, meta, link, title, base, noscript, template, br.Apple-interchange-newline, a[href^="#"] svg, svg[aria-hidden="true"]').forEach(element => element.remove());
-  // The button at a code block copies it. Any other one may be named in the text.
   for (const button of all(root, 'button')) {
-    if (button.closest('pre') || button.parentElement?.querySelector('pre')) button.remove();
+    if (servesCode(button)) button.remove();
     else unwrap(button);
   }
   readCode(root);
