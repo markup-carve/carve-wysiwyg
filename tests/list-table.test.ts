@@ -100,6 +100,26 @@ describe('a list table', () => {
     expect(editorToCarve(editor)).toBe(T(expected));
   });
 
+  it.each([
+    ['a header row starts a body', '- - a\n  - b\n- -{header-row} c\n  - ^\n- - e\n  - f\n', 'a', 'deleteRow', '- -{header-row} c\n  - ^\n- - e\n  - f\n'],
+    ['a row above it would make it a mark', '- - a\n  - <\n- - ^\n  - d\n', 'a', 'addRow', '- - a\n  - <\n- - %%\n  - %%\n- - !`^`\n  - d\n'],
+    ['the wide cell above it gets narrow', '- - a\n  - <\n- - ^\n  - d\n', 'd', 'deleteColumn', '- - a\n- - !`^`\n'],
+  ] as const)('keeps a caret as text where %s', (_, body, cell, edit, expected) => {
+    open(T(body), cell);
+    const shown = (source: string) => (carveToHtmlRaw(source).match(/\^/g) ?? []).length;
+    expect(shown(T(body))).toBe(1);
+    expect(editTable(editor, edit)).toBe(true);
+    expect(editorToCarve(editor)).toBe(T(expected));
+    expect(shown(T(expected))).toBe(1);
+  });
+
+  it('puts the cursor in the text of a cell that starts with a list', () => {
+    open(T('- - a\n  - b\n- - c\n  - - x\n    - y\n'), 'b');
+    editTable(editor, 'deleteRow');
+    editor.view.dispatch(editor.state.tr.insertText('N'));
+    expect(editorToCarve(editor)).toBe(T('- - c\n  - - Nx\n    - y\n'));
+  });
+
   it('does not join a caret across row groups', () => {
     expect(edited([['a', 'b'], ['c', '^']], 'header-rows=1', 'a', 'deleteRow')).toBe(table([['c', '^']]));
   });

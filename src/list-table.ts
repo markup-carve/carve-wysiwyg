@@ -61,6 +61,10 @@ function markOf(item: ProseMirrorNode): Span {
   return text.text === '<' || text.text === '^' ? text.text : null;
 }
 
+/** The `header-row` pair on the first item of a row, which makes it a header row. */
+const headerRow = (item: ProseMirrorNode | undefined): [string, string] | undefined =>
+  (item?.attrs.carve as CarveData | null | undefined)?.attrs?.keyValues?.find(([key]) => key === 'header-row');
+
 /** The rows and cells of a list table with every mark resolved, or null where its list is not rows of cells. */
 function readGrid(table: ProseMirrorNode, tablePos: number): Grid | null {
   const list = table.lastChild;
@@ -81,8 +85,13 @@ function readGrid(table: ProseMirrorNode, tablePos: number): Grid | null {
   if (!valid) return null;
   const head = Math.min(countOf(pairOf(table, 'header-rows')), rows.length);
   const foot = rows.length - Math.min(countOf(pairOf(table, 'footer-rows')), rows.length - head);
+  let data = false;
   rows.forEach(({ cells }, row) => {
-    const over = row === 0 || row === head || row === foot ? [] : rows[row - 1].cells;
+    // The head, the foot and each body are groups of their own. A header row behind data rows starts a body.
+    const heading = headerRow(cells[0]?.node) !== undefined;
+    const starts = row === 0 || row === head || row === foot || (row > head && row < foot && heading && data);
+    if (row >= head) data = starts ? !heading : data || !heading;
+    const over = starts ? [] : rows[row - 1].cells;
     cells.forEach((cell, column) => {
       const mark = markOf(cell.node);
       if (mark === '<' && column > 0 && cells[column - 1].span !== '^') cell.span = '<';
@@ -135,14 +144,35 @@ function resizeEntries(key: string, value: string, column: number, times: 0 | 2)
   return value.split(',').flatMap((entry, at) => (at === column ? Array<string>(times).fill(entry) : [entry])).join(',');
 }
 
-/** Put the cursor in the cell at `row` and `column` of the edited table, or in the cell it is joined to. */
-function placeCursor(tr: Transaction, tablePos: number, row: number, column: number): Transaction {
+/**
+ * Finish an edit with the cursor in the cell at `row` and `column`, or in the cell it is joined to. A mark that was
+ * text before stays text, and one that no longer joins a cell leaves an empty cell. `moved` holds cells that took
+ * the content of another one, by their position before the edit.
+ */
+function finish(tr: Transaction, before: Place, row: number, column: number, moved: number[] = []): Transaction {
+  const { tablePos } = before;
+  const text = new Set(moved.map(pos => tr.mapping.map(pos)));
+  for (const { pos, node, span } of before.rows.flatMap(({ cells }) => cells)) {
+    const now = tr.mapping.mapResult(pos);
+    if (markOf(node) && !span && !now.deleted) text.add(now.pos);
+  }
+  const { carveInline } = tr.doc.type.schema.nodes;
+  const cells = readGrid(tr.doc.nodeAt(tablePos)!, tablePos)!.rows.flatMap(row => row.cells);
+  for (const { pos, node, span } of cells.reverse()) {
+    const mark = markOf(node);
+    // The text of the item starts behind the openings of the item and its paragraph.
+    if (mark && span && text.has(pos)) tr.replaceWith(pos + 2, pos + 3, carveInline.create({ carve: { type: 'literal_inline', value: mark } }));
+    else if (mark && !span && !text.has(pos)) tr.delete(pos + 2, pos + 3);
+  }
   const rows = readGrid(tr.doc.nodeAt(tablePos)!, tablePos)!.rows;
   let y = Math.min(row, rows.length - 1);
   let x = Math.min(column, rows[y].cells.length - 1);
   while (rows[y].cells[x].span === '^') y--;
   while (rows[y].cells[x].span === '<') x--;
-  return tr.setSelection(TextSelection.near(tr.doc.resolve(rows[y].cells[x].pos + 1))).scrollIntoView();
+  const { pos, node } = rows[y].cells[x];
+  // The kit's empty paragraph in front of a cell that starts with another block is not shown.
+  const lead = node.childCount > 1 && node.child(0).type.name === 'paragraph' && node.child(0).childCount === 0 ? node.child(0).nodeSize : 0;
+  return tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 1 + lead))).scrollIntoView();
 }
 
 export type TableEdit = 'addRow' | 'deleteRow' | 'addColumn' | 'deleteColumn';
@@ -151,7 +181,7 @@ export type TableEdit = 'addRow' | 'deleteRow' | 'addColumn' | 'deleteColumn';
 export function editListTable(state: EditorState, edit: TableEdit): Transaction | null {
   const place = placeAt(state);
   if (place === null) return null;
-  const { rows, head, foot, row, column, tablePos } = place;
+  const { rows, head, foot, row, column } = place;
   const tr = state.tr;
   const resizeGroup = (by: number): void => setPairs(tr, place, (key, value) =>
     (key === 'header-rows' && row < head) || (key === 'footer-rows' && row >= foot) ? add(value, by) : value);
@@ -165,18 +195,21 @@ export function editListTable(state: EditorState, edit: TableEdit): Transaction 
     tr.insert(rows[last].pos + rows[last].node.nodeSize,
       rows[row].node.type.create(null, [state.schema.nodes.paragraph.create(), list.type.create(list.attrs, cells)]));
     if (last + 1 !== head) resizeGroup(1);
-    return placeCursor(tr, tablePos, last + 1, column);
+    return finish(tr, place, last + 1, column);
   }
 
   if (edit === 'deleteRow') {
     if (rows.length === 1) return null;
+    const moved: number[] = [];
     // A cell that goes on below keeps its content: it moves down to where its mark was.
     for (const [at, cell] of [...(rows[row + 1]?.cells ?? []).entries()].reverse()) {
-      if (cell.span === '^' && rows[row].cells[at].span === null) tr.replaceWith(cell.pos, cell.pos + cell.node.nodeSize, rows[row].cells[at].node);
+      if (cell.span !== '^' || rows[row].cells[at].span !== null) continue;
+      tr.replaceWith(cell.pos, cell.pos + cell.node.nodeSize, rows[row].cells[at].node);
+      moved.push(cell.pos);
     }
     tr.delete(rows[row].pos, rows[row].pos + rows[row].node.nodeSize);
     resizeGroup(-1);
-    return placeCursor(tr, tablePos, row, column);
+    return finish(tr, place, row, column, moved);
   }
 
   const headColumns = countOf(pairOf(place.table, 'header-cols'));
@@ -192,7 +225,7 @@ export function editListTable(state: EditorState, edit: TableEdit): Transaction 
     // The new column takes the setting of the one before it.
     setPairs(tr, place, (key, value) =>
       key === 'header-cols' && last + 1 < headColumns ? add(value, 1) : resizeEntries(key, value, last, 2));
-    return placeCursor(tr, tablePos, row, last + 1);
+    return finish(tr, place, row, last + 1);
   }
 
   if (Math.max(...rows.map(({ cells }) => cells.length)) === 1) return null;
@@ -201,7 +234,7 @@ export function editListTable(state: EditorState, edit: TableEdit): Transaction 
     // The first column of a merged cell holds its content: its mark goes instead.
     const gone = cells[column].span !== '<' && cells[column + 1]?.span === '<' ? cells[column + 1] : cells[column];
     // The first cell of a row says that the row is a header row.
-    const first = (cells[0].node.attrs.carve as CarveData | null)?.attrs?.keyValues?.find(([key]) => key === 'header-row');
+    const first = headerRow(cells[0].node);
     if (gone === cells[0] && cells.length > 1 && first && cells[1].span === null) {
       const carve = cells[1].node.attrs.carve as CarveData | null;
       const pairs = (carve?.attrs?.keyValues ?? []).filter(([key]) => key !== 'header-row');
@@ -212,7 +245,7 @@ export function editListTable(state: EditorState, edit: TableEdit): Transaction 
   }
   setPairs(tr, place, (key, value) =>
     key === 'header-cols' && column < headColumns ? add(value, -1) : resizeEntries(key, value, column, 0));
-  return placeCursor(tr, tablePos, row, column);
+  return finish(tr, place, row, column);
 }
 
 /** Classes for what a list shows differently from the table it is: head rows, and the marks of merged cells. */

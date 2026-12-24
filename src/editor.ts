@@ -130,7 +130,10 @@ export function blockTableSource(html: string): string | null {
   if (!/<t[dh]\b/i.test(html)) return null;
   const page = new DOMParser().parseFromString(html, 'text/html');
   // Mail and office programs wrap the text of a cell in divs, which mean a paragraph there.
+  // One with an id, a class or a language says more than that and stays.
+  const isLayout = ({ name, value }: Attr): boolean => name === 'style' || name === 'align' || (name === 'dir' && value === 'ltr');
   Array.from(page.querySelectorAll('td div, th div')).reverse().forEach(div => {
+    if (!Array.from(div.attributes).every(isLayout)) return;
     if (div.querySelector('p, div, ul, ol, dl, pre, blockquote, table, h1, h2, h3, h4, h5, h6, hr')) {
       div.replaceWith(...div.childNodes);
       return;

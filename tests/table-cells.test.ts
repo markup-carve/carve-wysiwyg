@@ -44,6 +44,12 @@ describe('pasting a table with blocks in its cells', () => {
     expect(editorToCarve(editor)).not.toContain('First Second');
   });
 
+  it('keeps a block with an id, which a link may lead to', () => {
+    open('Start\n').commands.setTextSelection(6);
+    paste(TABLE.replace(/<ul>.*<\/ul>/, '<div id="foo"><p>First</p><p>Second</p></div>'));
+    expect(carveToHtmlRaw(editorToCarve(editor))).toContain('id="foo"');
+  });
+
   it('leaves an empty cell to type in, which is no comment', () => {
     open('Start\n').commands.setTextSelection(6);
     paste(TABLE.replace('<td>2</td>', '<td></td>'));
