@@ -152,6 +152,19 @@ function resizeEntries(key: string, value: string, column: number, times: 0 | 2)
 }
 
 /**
+ * The offset of the first text to type in, past the kit's empty paragraph in front of another block, which is not
+ * shown. A cell without other text, such as one with only a comment, gives null and shows that paragraph.
+ */
+function textStart(cell: ProseMirrorNode): number | null {
+  let at: number | null = null;
+  cell.descendants((child, offset) => {
+    if (at === null && child.isTextblock && (offset > 0 || child.childCount > 0)) at = offset;
+    return at === null;
+  });
+  return at;
+}
+
+/**
  * Finish an edit with the cursor in the cell at `row` and `column`, or in the cell it is joined to. A mark that was
  * text before stays text, and one that no longer joins a cell leaves an empty cell. `moved` holds cells that took
  * the content of another one, by their position before the edit.
@@ -178,13 +191,7 @@ function finish(tr: Transaction, before: Place, row: number, column: number, mov
   while (rows[y].cells[x].span === '^') y--;
   while (rows[y].cells[x].span === '<') x--;
   const { pos, node } = rows[y].cells[x];
-  // The kit's empty paragraph in front of a cell that starts with another block is not shown, so any other text goes first.
-  let at: number | null = null;
-  node.descendants((child, offset) => {
-    if (at === null && child.isTextblock && (offset > 0 || child.childCount > 0)) at = pos + 1 + offset + 1;
-    return at === null;
-  });
-  return tr.setSelection(TextSelection.create(tr.doc, at ?? pos + 2)).scrollIntoView();
+  return tr.setSelection(TextSelection.create(tr.doc, pos + 2 + (textStart(node) ?? 0))).scrollIntoView();
 }
 
 export type TableEdit = 'addRow' | 'deleteRow' | 'addColumn' | 'deleteColumn';
@@ -268,7 +275,10 @@ function tableClasses(doc: ProseMirrorNode): DecorationSet {
     const grid = table.type.name === 'carveDiv' && isListTable(table.attrs.carve) ? readGrid(table, tablePos) : null;
     grid?.rows.forEach(({ pos, node, cells }, row) => {
       if (row < grid.head) mark(pos, node, 'list-table-head');
-      for (const cell of cells) if (cell.span) mark(cell.pos, cell.node, cell.span === '<' ? 'list-table-left' : 'list-table-up');
+      for (const { pos, node, span } of cells) {
+        if (span) mark(pos, node, span === '<' ? 'list-table-left' : 'list-table-up');
+        else if (textStart(node) === null) mark(pos, node, 'list-table-bare');
+      }
     });
   });
   return DecorationSet.create(doc, found);

@@ -586,7 +586,7 @@ figure[data-carve-figure-group] > figcaption {
 .editor-surface .ProseMirror .list-table > :is(ul, ol) { display: table; width: 100%; margin: 0; padding: 0; border-collapse: collapse; }
 .editor-surface .ProseMirror .list-table > :is(ul, ol) > li { display: table-row; }
 .editor-surface .ProseMirror .list-table > :is(ul, ol) > li > p:first-child:not(:last-child):has(> .ProseMirror-trailingBreak:only-child),
-.editor-surface .ProseMirror .list-table > :is(ul, ol) > li > :is(ul, ol) > li > p:first-child:not(:last-child):has(> .ProseMirror-trailingBreak:only-child) { display: none; }
+.editor-surface .ProseMirror .list-table > :is(ul, ol) > li > :is(ul, ol) > li:not(.list-table-bare) > p:first-child:not(:last-child):has(> .ProseMirror-trailingBreak:only-child) { display: none; }
 .editor-surface .ProseMirror .list-table > :is(ul, ol) > li > :is(ul, ol) { display: contents; }
 .editor-surface .ProseMirror .list-table > :is(ul, ol) > li > :is(ul, ol) > li { display: table-cell; padding: 0.4rem 0.7rem; border: 1px solid var(--carve-table-boundary); vertical-align: top; }
 .editor-surface .ProseMirror .list-table > :is(ul, ol) > li > :is(ul, ol) > li > :first-child,

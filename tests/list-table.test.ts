@@ -122,6 +122,7 @@ describe('a list table', () => {
   it.each(['***', '%% note'])('does not select %s, which typing would replace', block => {
     open(T(`- - a\n- - ${block}\n`), 'a');
     editTable(editor, 'deleteRow');
+    expect(editor.view.dom.querySelectorAll('.list-table-bare')).toHaveLength(1);
     editor.view.dispatch(editor.state.tr.insertText('N'));
     expect(editorToCarve(editor)).toContain(block);
     expect(editorToCarve(editor)).toContain('N');
