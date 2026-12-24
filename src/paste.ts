@@ -5,10 +5,9 @@
  * engine's importer, which knows more of Carve than the editor's own HTML rules. A copy from this editor, or from
  * another ProseMirror one, does not come here.
  */
-import { Extension, type JSONContent } from '@tiptap/core';
-import { DOMParser as SchemaParser, Fragment, type Node as ProseMirrorNode, type ParseOptions, type Schema, Slice } from '@tiptap/pm/model';
+import { type Editor, Extension, type JSONContent } from '@tiptap/core';
+import { DOMParser as SchemaParser, Fragment, type Node as ProseMirrorNode, type ParseOptions, type ResolvedPos, type Schema, Slice } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
-import type { EditorView } from '@tiptap/pm/view';
 import * as carve from '@markup-carve/carve';
 import { carveToProseMirror } from '@markup-carve/carve-grammars/tiptap';
 import { openEmptyCells } from './list-table';
@@ -21,6 +20,10 @@ const BLOCKS = 'p, div, ul, ol, dl, pre, blockquote, table, h1, h2, h3, h4, h5, 
 const LAYOUT = 'div, section, article, main, header, footer, nav, aside, address, center, hgroup, form, fieldset';
 /** Elements with no Carve counterpart whose text is all that counts. */
 const BARE = 'font, big, small, tt, var, samp, cite, time, label, bdi';
+/** Content that is no text. */
+const MEDIA = 'img, video, audio, iframe, svg, canvas, object, embed';
+const CONTAINERS = `${BLOCKS}, ${LAYOUT}, li, dt, dd, summary, figcaption, caption, thead, tbody, tfoot, tr, td, th`;
+const HEADINGS = 'h1, h2, h3, h4, h5, h6';
 const KEPT: Record<string, readonly string[]> = {
   '*': ['lang', 'title'],
   a: ['href'], img: ['src', 'alt', 'width', 'height'], ol: ['start', 'type', 'reversed'], li: ['value'], input: ['type', 'checked'],
@@ -31,19 +34,42 @@ function unwrap(element: Element): void {
   element.replaceWith(...element.childNodes);
 }
 
-/** Put the content of `element` into a new element of its own, inside. Spaces at its edges stay outside. */
-function wrapContent(element: Element, name: string): void {
-  const wrapper = element.ownerDocument.createElement(name);
-  wrapper.append(...element.childNodes);
-  element.append(wrapper);
+/** Put a run of inline siblings into a new element. Spaces at its edges stay outside. */
+function wrapRun(run: ChildNode[], name: string): void {
+  if (!run.some(node => node.textContent?.trim() || node.nodeType === 1 && (node as Element).matches(MEDIA))) return;
+  const wrapper = (run[0].ownerDocument as Document).createElement(name);
+  run[0].before(wrapper);
+  wrapper.append(...run);
   const { firstChild, lastChild } = wrapper;
-  if (name === 'code' || firstChild?.nodeType !== 3 || lastChild?.nodeType !== 3) return;
-  const [before] = /^\s*/.exec((firstChild as Text).data) ?? [''];
-  (firstChild as Text).data = (firstChild as Text).data.slice(before.length);
-  const [after] = /\s*$/.exec((lastChild as Text).data) ?? [''];
-  (lastChild as Text).data = (lastChild as Text).data.slice(0, (lastChild as Text).data.length - after.length);
-  wrapper.before(before);
-  wrapper.after(after);
+  if (firstChild?.nodeType === 3) {
+    const { data } = firstChild as Text;
+    (firstChild as Text).data = data.trimStart();
+    wrapper.before(data.slice(0, data.length - data.trimStart().length));
+  }
+  if (lastChild?.nodeType === 3) {
+    const { data } = lastChild as Text;
+    (lastChild as Text).data = data.trimEnd();
+    wrapper.after(data.slice(data.trimEnd().length));
+  }
+}
+
+/** Mark the text in `element`, block by block, except in what `except` accepts. */
+function markText(element: Element, name: string, except: (inner: Element) => boolean): void {
+  let run: ChildNode[] = [];
+  const end = (): void => {
+    if (run.length) wrapRun(run, name);
+    run = [];
+  };
+  for (const node of Array.from(element.childNodes)) {
+    const inner = node.nodeType === 1 ? node as Element : null;
+    if (!inner || !except(inner) && !inner.matches(CONTAINERS) && !all(inner, '*').some(deep => except(deep) || deep.matches(CONTAINERS))) {
+      run.push(node);
+      continue;
+    }
+    end();
+    if (!except(inner)) markText(inner, name, except);
+  }
+  end();
 }
 
 const all = (root: ParentNode, selector: string): HTMLElement[] => Array.from(root.querySelectorAll<HTMLElement>(selector));
@@ -60,17 +86,20 @@ function readStyles(root: HTMLElement): void {
       unwrap(element);
       continue;
     }
-    if (!/^(span|font|a)$/i.test(element.tagName) || !element.textContent?.trim()) continue;
+    // The look of a heading belongs to the heading.
+    if (!element.textContent?.trim() || element.matches(`${HEADINGS}, pre, code`)) continue;
     const line = `${styleOf(element, 'text-decoration')} ${styleOf(element, 'text-decoration-line')}`;
-    const align = styleOf(element, 'vertical-align');
-    const marks: Array<[string, boolean]> = [
-      ['strong', /^(bold|bolder|[6-9]00)$/.test(weight) && !element.closest('b, strong, th, h1, h2, h3, h4, h5, h6')],
-      ['em', /^(italic|oblique)/.test(styleOf(element, 'font-style')) && !element.closest('i, em')],
-      ['u', line.includes('underline') && !element.closest('a, u, ins')],
-      ['s', line.includes('line-through') && !element.closest('s, strike, del')],
-      ['sup', align === 'super'], ['sub', align === 'sub'],
+    const align = element.matches('span, font, a') ? styleOf(element, 'vertical-align') : '';
+    const marks: Array<[string, boolean, string, RegExp?]> = [
+      ['strong', /^(bold|bolder|[6-9]00)$/.test(weight), `b, strong, th, ${HEADINGS}`, /font-weight\s*:\s*(normal|[1-5]00)/i],
+      ['em', /^(italic|oblique)/.test(styleOf(element, 'font-style')), 'i, em', /font-style\s*:\s*normal/i],
+      ['u', line.includes('underline'), 'a, u, ins'],
+      ['s', line.includes('line-through'), 's, strike, del'],
+      ['sup', align === 'super', 'sup'], ['sub', align === 'sub', 'sub'],
     ];
-    for (const [name, wanted] of marks) if (wanted) wrapContent(element, name);
+    for (const [name, wanted, marked, reset] of marks) {
+      if (wanted && !element.closest(marked)) markText(element, name, inner => inner.matches(`${marked}, pre`) || !!reset?.test(inner.getAttribute('style') ?? ''));
+    }
   }
 }
 
@@ -78,28 +107,42 @@ function readStyles(root: HTMLElement): void {
 function readWordLists(root: HTMLElement): void {
   const items = all(root, 'p').filter(element => /mso-list:\s*l\d+\s+level\d+/i.test(element.getAttribute('style') ?? ''));
   let previous: Element | null = null;
-  let open: Array<{ level: number; list: HTMLElement }> = [];
+  let open: Array<{ level: number; list: HTMLElement; id: string; next: number | null }> = [];
   for (const paragraph of items) {
     const page = paragraph.ownerDocument;
     const level = Number(/level(\d+)/i.exec(paragraph.getAttribute('style') ?? '')?.[1] ?? 1);
     const label = all(paragraph, 'span').find(span => /mso-list:\s*ignore/i.test(span.getAttribute('style') ?? ''));
-    const marker = /^\W*(\d+|[a-z]+)[.)]/i.exec(label?.textContent?.trim() ?? '')?.[1];
+    const id = (paragraph.getAttribute('style') ?? '').match(/l\d+(?=\s+level)|lfo\d+/gi)?.join() ?? '';
+    // The last part of a marker such as 1.2. counts the item.
+    const [, digits, letters] = /(?:(\d+)[.)]?|(?:^|\W)([a-z]+)[.)])$/i.exec(label?.textContent?.trim() ?? '') ?? [];
+    const ordered = digits !== undefined || letters !== undefined;
     label?.remove();
     if (previous === null || paragraph.previousElementSibling !== previous) open = [];
     while (open.length && open[open.length - 1].level > level) open.pop();
-    let top = open[open.length - 1];
+    let top: (typeof open)[number] | undefined = open[open.length - 1];
+    if (top?.level === level && (top.id !== id || top.list.matches('ol') !== ordered || digits !== undefined && Number(digits) !== top.next)) {
+      open.pop();
+      top = open[open.length - 1];
+    }
     if (!top || top.level < level) {
-      const list = page.createElement(marker === undefined ? 'ul' : 'ol');
-      if (marker !== undefined && /^\d+$/.test(marker) && marker !== '1') list.setAttribute('start', marker);
-      if (marker !== undefined && /^[a-z]$/i.test(marker)) list.setAttribute('type', marker === marker.toLowerCase() ? 'a' : 'A');
+      const list = page.createElement(ordered ? 'ol' : 'ul');
+      if (digits !== undefined && digits !== '1') list.setAttribute('start', digits);
+      if (letters !== undefined) {
+        const lower = letters === letters.toLowerCase();
+        const roman = /^i$/i.test(letters);
+        list.setAttribute('type', roman ? (lower ? 'i' : 'I') : lower ? 'a' : 'A');
+        const start = letters.toLowerCase().charCodeAt(0) - 96;
+        if (!roman && letters.length === 1 && start > 1) list.setAttribute('start', String(start));
+      }
       if (top) (top.list.lastElementChild ?? top.list).append(list);
       else {
         paragraph.before(list);
         previous = list;
       }
-      top = { level, list };
+      top = { level, list, id, next: null };
       open.push(top);
     }
+    top.next = digits === undefined ? null : Number(digits) + 1;
     const item = page.createElement('li');
     item.append(...paragraph.childNodes);
     paragraph.remove();
@@ -107,18 +150,38 @@ function readWordLists(root: HTMLElement): void {
   }
 }
 
-function readLists(root: HTMLElement): void {
+/** Take the content of an item out of its paragraph, if that is all the item holds beside further lists. */
+function unwrapItem(item: Element): void {
+  const others = Array.from(item.children).filter(child => !child.matches('ul, ol'));
+  if (others.length === 1 && others[0].matches('p')) unwrap(others[0]);
+}
+
+function readLists(root: HTMLElement, office: boolean): void {
   readWordLists(root);
   // Google Docs puts a nested list beside its item instead of into it.
   for (const list of all(root, 'ul > ul, ul > ol, ol > ul, ol > ol')) if (list.previousElementSibling?.matches('li')) list.previousElementSibling.append(list);
-  all(root, 'li > p[role="presentation"]').forEach(unwrap);
-  for (const item of all(root, 'li[role="checkbox"]')) {
-    all(item, 'img').forEach(image => image.remove());
-    all(item, 'p').forEach(unwrap);
+  for (const item of all(root, 'li')) {
+    const checkbox = item.getAttribute('role') === 'checkbox';
+    // Google Docs draws the box as an image before the text.
+    if (checkbox && item.firstElementChild?.matches('img')) item.firstElementChild.remove();
+    // Every item of an office list holds a paragraph, which says nothing about its spacing.
+    if (office || checkbox || item.querySelector('p[role="presentation"]')) unwrapItem(item);
+    if (!checkbox) continue;
     const box = item.ownerDocument.createElement('input');
     box.type = 'checkbox';
     if (item.getAttribute('aria-checked') === 'true') box.setAttribute('checked', '');
     item.prepend(box);
+  }
+}
+
+/** Every line of code ends with a line feed, whatever the page ends it with. */
+function readCode(root: HTMLElement): void {
+  for (const code of all(root, 'pre')) {
+    all(code, 'br').forEach(rest => rest.replaceWith('\n'));
+    for (const line of all(code, 'div, p').reverse()) {
+      if (line.nextSibling && !line.textContent?.endsWith('\n')) line.append('\n');
+      unwrap(line);
+    }
   }
 }
 
@@ -142,11 +205,15 @@ export function cleanPaste(root: HTMLElement): PasteLoss[] {
   const found: Node[] = [];
   while (comments.nextNode()) found.push(comments.currentNode);
   found.forEach(node => node.parentNode?.removeChild(node));
-  all(root, 'style, script, meta, link, title, base, noscript, template, button, br.Apple-interchange-newline, a svg, svg[aria-hidden="true"]').forEach(element => element.remove());
+  all(root, 'style, script, meta, link, title, base, noscript, template, br.Apple-interchange-newline, a[href^="#"] svg, svg[aria-hidden="true"]').forEach(element => element.remove());
+  // The button at a code block copies it. Any other one may be named in the text.
+  for (const button of all(root, 'button')) {
+    if (button.closest('pre') || button.parentElement?.querySelector('pre')) button.remove();
+    else unwrap(button);
+  }
+  readCode(root);
   readStyles(root);
-  readLists(root);
-  // Every item of an office list holds a paragraph, which says nothing about its spacing.
-  if (office) for (const only of all(root, 'li > p')) if (!Array.from(only.parentElement?.children ?? []).some(other => other !== only && !other.matches('ul, ol'))) unwrap(only);
+  readLists(root, office);
   readTables(root);
   for (const section of all(root, 'details').reverse()) {
     losses.push('a collapsible section is pasted open');
@@ -164,14 +231,18 @@ export function cleanPaste(root: HTMLElement): PasteLoss[] {
   }
   for (const code of all(root, '[class*="highlight-source-"] > pre')) {
     const language = /highlight-source-([\w+-]+)/.exec(code.parentElement?.className ?? '')?.[1];
-    if (!code.querySelector('code')) wrapContent(code, 'code');
+    if (!code.querySelector('code')) {
+      const inner = code.ownerDocument.createElement('code');
+      inner.append(...code.childNodes);
+      code.append(inner);
+    }
     code.firstElementChild?.setAttribute('class', `language-${language}`);
   }
   // The innermost comes first, so a wrapper sees what its content became.
   for (const element of all(root, LAYOUT).reverse()) {
     // A block in a cell keeps an id, which a link may lead to.
     if (element.id && element.closest('td, th')) continue;
-    if (element.querySelector(BLOCKS) || !element.textContent?.trim() && !element.querySelector('img, video, audio, iframe, svg')) {
+    if (element.querySelector(BLOCKS) || !element.textContent?.trim() && !element.querySelector(MEDIA)) {
       unwrap(element);
       continue;
     }
@@ -199,13 +270,16 @@ export function cleanPaste(root: HTMLElement): PasteLoss[] {
   }
   all(root, 'span').reverse().forEach(span => { if (!span.attributes.length) unwrap(span); });
   // A break beside a block is the space between two blocks.
-  for (const rest of all(root, 'br')) {
-    if (rest.previousElementSibling?.matches(BLOCKS) || rest.nextElementSibling?.matches(BLOCKS)) rest.remove();
-  }
+  const beside = (rest: Element, side: 'previousSibling' | 'nextSibling'): boolean => {
+    let node = rest[side];
+    while (node && (node.nodeName === 'BR' || node.nodeType === 3 && !node.textContent?.trim())) node = node[side];
+    return node?.nodeType === 1 && (node as Element).matches(BLOCKS);
+  };
+  for (const rest of all(root, 'br')) if (beside(rest, 'previousSibling') || beside(rest, 'nextSibling')) rest.remove();
   // The editor takes these as one line, and refuses a paste that brings more.
   all(root, 'caption br, figcaption br, dt br').forEach(rest => rest.replaceWith(' '));
-  for (const paragraph of all(root, 'p')) if (!paragraph.textContent?.trim() && !paragraph.querySelector('img, video, audio, iframe, svg, input')) paragraph.remove();
-  all(root, 'a').forEach(link => { if (!link.textContent?.trim() && !link.querySelector('img')) link.remove(); });
+  for (const paragraph of all(root, 'p')) if (!paragraph.textContent?.trim() && !paragraph.querySelector(`${MEDIA}, input`)) paragraph.remove();
+  all(root, 'a').forEach(link => { if (!link.textContent?.trim() && !link.querySelector(MEDIA)) link.remove(); });
   const texts = root.ownerDocument.createTreeWalker(root, 4);
   while (texts.nextNode()) {
     const text = texts.currentNode as Text;
@@ -234,7 +308,9 @@ export function importPaste(root: HTMLElement): { source: string; losses: PasteL
 /** The pasted document as a slice, or null when there is nothing in it for the importer. */
 function pastedSlice(dom: Node, schema: Schema, report: (losses: PasteLoss[]) => void): Slice | null {
   const root = (dom.ownerDocument as Document).implementation.createHTMLDocument('').createElement('div');
-  root.innerHTML = Array.from(dom.childNodes).map(node => (node as Element).outerHTML ?? (node.nodeType === 3 ? escapeText((node as Text).data) : '')).join('');
+  // Rows and cells copied without their table come in one that ProseMirror made.
+  const table = dom.nodeType === 1 ? (dom as Element).closest('table') : null;
+  root.innerHTML = table?.outerHTML ?? Array.from(dom.childNodes).map(node => (node as Element).outerHTML ?? (node.nodeType === 3 ? escapeText((node as Text).data) : '')).join('');
   const opened = cleanPaste(root);
   const { source, losses } = importPaste(root);
   losses.unshift(...new Set(opened));
@@ -245,54 +321,88 @@ function pastedSlice(dom: Node, schema: Schema, report: (losses: PasteLoss[]) =>
   const [only] = content;
   if (content.length === 1 && only.type === 'paragraph' && !root.querySelector(BLOCKS)) {
     const text = root.textContent ?? '';
-    if (/^\s/.test(text)) only.content?.unshift({ type: 'text', text: ' ' });
-    if (/\s$/.test(text)) only.content?.push({ type: 'text', text: ' ' });
+    if (/^[ \t\r\n]/.test(text)) only.content?.unshift({ type: 'text', text: ' ' });
+    if (/[ \t\r\n]$/.test(text)) only.content?.push({ type: 'text', text: ' ' });
   }
   return new Slice(Fragment.from(content.map(node => schema.nodeFromJSON(node))), 0, 0);
 }
 
 const escapeText = (text: string): string => text.replace(/[&<>]/g, character => `&#${character.charCodeAt(0)};`);
 
-/** Reads what is pasted or dropped from another program through the importer. */
-export const PasteImport = Extension.create<{ onPaste: (losses: PasteLoss[]) => void }>({
-  name: 'pasteImport',
+/** What the parser did with the current paste, for the handler that decides about it. */
+interface PasteState { parsed: boolean; rejected: boolean }
+interface PasteOptions { onPaste: (losses: PasteLoss[]) => void }
+
+const stateOf = (editor: Editor): PasteState => (editor.storage as unknown as { pasteImport: PasteState }).pasteImport;
+
+const PasteParser = Extension.create<PasteOptions>({
+  name: 'pasteParser',
   // Behind the kit's own parser, which asks the next one and adapts its slice to a figure.
   priority: 1,
-  addOptions: () => ({ onPaste: () => {} }),
   addProseMirrorPlugins() {
     const { schema } = this.editor;
     const { onPaste } = this.options;
+    const state = stateOf(this.editor);
     const fallback = SchemaParser.fromSchema(schema);
-    let imported = false;
+    let target: ResolvedPos | null = null;
     const parser = {
       parseSlice(dom: Node, options?: ParseOptions): Slice {
-        imported = !options?.preserveWhitespace;
+        state.parsed = true;
+        target = null;
         // Plain text and a copy from a ProseMirror editor keep their whitespace; both are read as they are.
         if (options?.preserveWhitespace) {
           onPaste([]);
           return fallback.parseSlice(dom, options);
         }
-        return pastedSlice(dom, schema, onPaste) ?? fallback.parseSlice(dom, options);
+        target = options?.context ?? caret();
+        const slice = pastedSlice(dom, schema, onPaste);
+        state.rejected = slice === Slice.empty;
+        return slice ?? fallback.parseSlice(dom, options);
       },
     };
+    const caret = (): ResolvedPos => this.editor.state.selection.$from;
     // ProseMirror opens the first and the last block of a paste, to join them with the text around it. That is right
     // for a paragraph. A list would lose its first item to that text, and a list table would stop being one.
-    const joins = (node: ProseMirrorNode | null, view: EditorView): boolean => {
+    const joins = (node: ProseMirrorNode | null, $target: ResolvedPos): boolean => {
       if (!node || node.isTextblock && !node.type.spec.code) return true;
-      const { $from } = view.state.selection;
-      const inside = (test: (type: string) => boolean): boolean => Array.from({ length: $from.depth }, (_, depth) => $from.node(depth + 1).type.name).some(test);
-      return /List$/.test(node.type.name) ? inside(name => /[iI]tem$/.test(name)) : node.type.spec.tableRole === 'table';
+      if (!/List$/.test(node.type.name)) return node.type.spec.tableRole === 'table';
+      return Array.from({ length: $target.depth }, (_, depth) => $target.node(depth + 1)).some(({ type }) => /[iI]tem$/.test(type.name));
     };
     return [new Plugin({
       props: {
         clipboardParser: parser as unknown as SchemaParser,
-        transformPasted(slice, view) {
-          if (!imported) return slice;
-          imported = false;
+        transformPasted(slice) {
+          if (!target) return slice;
+          const $target = target;
+          target = null;
           const { content, openStart, openEnd } = slice;
-          return new Slice(content, joins(content.firstChild, view) ? openStart : 0, joins(content.lastChild, view) ? openEnd : 0);
+          return new Slice(content, joins(content.firstChild, $target) ? openStart : 0, joins(content.lastChild, $target) ? openEnd : 0);
         },
       },
     })];
+  },
+});
+
+/** Reads what is pasted or dropped from another program through the importer. */
+export const PasteImport = Extension.create<PasteOptions, PasteState>({
+  name: 'pasteImport',
+  // Ahead of every other handler, which would replace the selection with nothing.
+  priority: 1000,
+  addOptions: () => ({ onPaste: () => {} }),
+  addStorage: (): PasteState => ({ parsed: false, rejected: false }),
+  addExtensions() {
+    return [PasteParser.configure(this.options)];
+  },
+  addProseMirrorPlugins() {
+    const { onPaste } = this.options;
+    const state = stateOf(this.editor);
+    const handle = (): boolean => {
+      const { parsed, rejected } = state;
+      state.parsed = state.rejected = false;
+      // Text pasted into code is not parsed.
+      if (!parsed) onPaste([]);
+      return rejected;
+    };
+    return [new Plugin({ props: { handlePaste: handle, handleDrop: handle } })];
   },
 });
