@@ -20,7 +20,7 @@ import { CarveCodeHighlight } from './code-highlight';
 export interface CarveEditorOptions {
   element: HTMLElement;
   content?: string;
-  onUpdate?: (carve: string) => void;
+  onUpdate?: (carve: string, losses: SaveLoss[]) => void;
 }
 
 /** A Carve document prepared for the editor: its source and the kit's ProseMirror document. */
@@ -55,8 +55,11 @@ export const EDITOR_EXTENSIONS: Extensions = [
   CarveCodeHighlight,
 ];
 
-/** Carve source for a kit document; a tree the writer cannot spell is written with its loss report dropped. */
-function writeDocument(json: JSONContent, source?: string): string {
+/** Something the editor shows that Carve source cannot hold, as the engine reports it. */
+export type SaveLoss = Pick<carve.Diagnostic, 'code' | 'message' | 'path'>;
+
+/** Carve source for a kit document. A tree the writer cannot spell is written in the nearest form, and `losses` takes its report. */
+function writeDocument(json: JSONContent, source?: string, losses: SaveLoss[] = []): string {
   try {
     if (source !== undefined) {
       const edited = preserveSingleTextEdit(json, source);
@@ -65,7 +68,9 @@ function writeDocument(json: JSONContent, source?: string): string {
     return serializeToCarve(json, { engine: carve, source });
   } catch (error) {
     if (!(error instanceof carve.CarveWriteError)) throw error;
-    return carve.writeWithDiagnostics(proseMirrorToTree(json) as never).source;
+    const written = carve.writeWithDiagnostics(proseMirrorToTree(json) as never);
+    losses.push(...written.diagnostics);
+    return written.source;
   }
 }
 
@@ -115,7 +120,16 @@ export function canonicalCarve(source: string): string {
 
 /** Carve source for HTML pasted or dropped from elsewhere, through the engine's HTML importer with raw HTML off. */
 export function htmlToCarve(html: string): string {
-  return importDocument(html, { from: 'html', rawHtml: false }).source;
+  return importDocument(html, { from: 'html', rawHtml: false, listTable: true }).source;
+}
+
+const CELL_BLOCKS = 'ul, ol, dl, pre, blockquote, table, h1, h2, h3, h4, h5, h6, hr, p + p, div + div';
+
+/** Whether a table in pasted `html` has a cell with blocks, which a pipe table would flatten into one line. */
+export function hasBlockCells(html: string): boolean {
+  if (!/<table/i.test(html)) return false;
+  const body = new DOMParser().parseFromString(html, 'text/html').body;
+  return Array.from(body.querySelectorAll('td, th')).some(cell => cell.querySelector(CELL_BLOCKS) !== null);
 }
 
 /** The source each editor was loaded from: an unedited document writes it back byte for byte. */
@@ -172,6 +186,12 @@ export function createCarveEditor(opts: CarveEditorOptions): Editor {
         if (event.key === 'Enter') revealSelectedMetadata(view);
         return false;
       },
+      // The engine's importer writes such a table as a list table, which keeps the blocks of its cells.
+      handlePaste(view, event) {
+        const html = event.clipboardData?.getData('text/html') ?? '';
+        if (view.state.selection.$from.parent.type.spec.code || !hasBlockCells(html)) return false;
+        return insertCarve(editor, htmlToCarve(html));
+      },
     },
     onTransaction: ({ editor, transaction }) => {
       if (transaction.selectionSet && transaction.scrolledIntoView || isHistoryTransaction(transaction)) {
@@ -184,7 +204,8 @@ export function createCarveEditor(opts: CarveEditorOptions): Editor {
       if (sourceHistory.has(transaction)) revealSelectedMetadata(editor.view);
     },
     onUpdate: ({ editor }) => {
-      opts.onUpdate?.(editorToCarve(editor));
+      const losses: SaveLoss[] = [];
+      opts.onUpdate?.(editorToCarve(editor, losses), losses);
     },
   });
   editor.on('beforeTransaction', ({ transaction }) => {
@@ -404,9 +425,9 @@ export function inspectedNode(editor: Editor) {
   return inspectorTarget(editor).node;
 }
 
-/** Serialize the current editor document to Carve markup. */
-export function editorToCarve(editor: Editor): string {
-  return writeDocument(editor.getJSON(), loaded.get(editor));
+/** Serialize the current editor document to Carve markup. `losses` takes what the source cannot hold. */
+export function editorToCarve(editor: Editor, losses?: SaveLoss[]): string {
+  return writeDocument(editor.getJSON(), loaded.get(editor), losses);
 }
 
 /** A node's kit `carve` attribute with its tree `id` and classes (space-separated) replaced; empty values remove them. */

@@ -22,7 +22,7 @@ import carveHighlight from '@markup-carve/carve-grammars/highlightjs/carve.js';
 import { csv, tsv } from '@markup-carve/carve-grammars/highlightjs/delimited.js';
 import { applyLanguageDiff } from '@markup-carve/carve-grammars/diff';
 import { lint } from '@markup-carve/carve';
-import { type InspectorAttributes, applyInspectedAttributes, canonicalCarve, carveToEditorDocument, createCarveEditor, editorToCarve, insertCarve, inspectedNode, inspectorTreeFields, isInspectorField, onInspectorUpdate, readInspectorFields, selectionHidden, setCarveDocument, setEditorFrontmatter, toggleOrderedList } from './editor';
+import { type InspectorAttributes, applyInspectedAttributes, canonicalCarve, carveToEditorDocument, createCarveEditor, editorToCarve, insertCarve, inspectedNode, inspectorTreeFields, isInspectorField, onInspectorUpdate, type SaveLoss, readInspectorFields, selectionHidden, setCarveDocument, setEditorFrontmatter, toggleOrderedList } from './editor';
 import { carveCommentCount, carveHeadingTargets, carveToHtmlRaw, DIAGRAM_LANGUAGES } from './carve-import';
 import { AUTHORING_RECIPES, lineDiff, recipeById } from './authoring';
 import { SAMPLE } from './sample';
@@ -148,7 +148,7 @@ function scheduleMermaid(revision: number): void {
   }, 250);
 }
 
-function refreshOutputs(carve: string): void {
+function refreshOutputs(carve: string, losses: readonly SaveLoss[] = []): void {
   enhanceFrontmatterEditors();
   const revision = ++previewRevision;
   sourceEl.value = carve;
@@ -156,7 +156,13 @@ function refreshOutputs(carve: string): void {
   const findings = lint(carve);
   const lintEl = $('#lint-results');
   lintEl.replaceChildren();
-  if (!findings.length) {
+  losses.forEach(loss => {
+    const item = document.createElement('li');
+    item.className = 'save-loss';
+    item.textContent = `Not saved as shown: ${loss.message}.`;
+    lintEl.append(item);
+  });
+  if (!findings.length && !losses.length) {
     const item = document.createElement('li');
     item.className = 'lint-ok';
     item.textContent = 'No lint findings.';
@@ -255,7 +261,8 @@ function loadCarve(source: string): void {
   // document writes back byte for byte (editor.ts). Outputs are refreshed below.
   setCarveDocument(editor, carveToEditorDocument(source));
   loadedSource = source;
-  refreshOutputs(editorToCarve(editor));
+  const losses: SaveLoss[] = [];
+  refreshOutputs(editorToCarve(editor, losses), losses);
   updateCommentToggle();
 }
 

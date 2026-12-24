@@ -365,6 +365,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .72); }
 .lint-results { min-height: 2.5rem; margin: 0; padding-left: 1.4rem; }
 .lint-results button { border: 0; background: transparent; color: var(--danger); text-align: left; cursor: pointer; }
 .lint-results .lint-hint button { color: var(--muted); }
+.lint-results .save-loss { color: var(--danger); font-weight: 600; }
 .lint-ok { color: var(--success); }
 .import-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .import-actions > button:not(.primary) { margin-top: .5rem; padding: .5rem .8rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); cursor: pointer; }
@@ -579,6 +580,19 @@ figure[data-carve-figure-group] > figcaption {
 .editor-surface .ProseMirror th { background: var(--carve-sunk); }
 .editor-surface .ProseMirror :is(td, th) > p { margin: 0; }
 .editor-surface .ProseMirror .selectedCell { background: var(--carve-accent-soft); }
+/* A list table (`::: list-table`): an item per row, an item per cell. Shown as the table it renders to, with the
+   blocks of each cell editable in place. The kit's empty first paragraph of a row, or of a cell that starts with a list, holds nothing. */
+.editor-surface .ProseMirror .list-table > ul { display: table; width: 100%; margin: 0; padding: 0; border-collapse: collapse; }
+.editor-surface .ProseMirror .list-table > ul > li { display: table-row; }
+.editor-surface .ProseMirror .list-table > ul > li > p:first-child:not(:last-child),
+.editor-surface .ProseMirror .list-table > ul > li > ul > li > p:first-child:not(:last-child):has(> .ProseMirror-trailingBreak:only-child) { display: none; }
+.editor-surface .ProseMirror .list-table > ul > li > ul { display: contents; }
+.editor-surface .ProseMirror .list-table > ul > li > ul > li { display: table-cell; padding: 0.4rem 0.7rem; border: 1px solid var(--carve-table-boundary); vertical-align: top; }
+.editor-surface .ProseMirror .list-table > ul > li > ul > li > :first-child,
+.editor-surface .ProseMirror .list-table > ul > li > ul > li > p:first-child + ul,
+.editor-surface .ProseMirror .list-table > ul > li > ul > li > p:first-child + ol { margin-block-start: 0; }
+.editor-surface .ProseMirror .list-table > ul > li > ul > li > :last-child { margin-block-end: 0; }
+.editor-surface .ProseMirror .list-table[data-carve*='"header-rows"'] > ul > li:first-child > ul > li { color: var(--carve-table-header); font-weight: 600; }
 .editor-surface .ProseMirror .tableWrapper { overflow-x: auto; margin-block-end: var(--carve-space-4, 1rem); }
 
 .editor-surface .ProseMirror .carve-admonition {

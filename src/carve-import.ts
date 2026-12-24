@@ -4,9 +4,9 @@
  * same public API that downstream editors consume.
  */
 import { parse, renderWithDocumentTransforms, stringOffsetOfByte, type DocumentNode } from '@markup-carve/carve';
-import { citations, codeGroup, details, presets, spoiler, tabs, withExtensions } from '@markup-carve/carve/extensions';
+import { citations, codeGroup, details, listTable, presets, spoiler, tabs, withExtensions } from '@markup-carve/carve/extensions';
 
-const BUNDLE = withExtensions(citations(), codeGroup(), details(), spoiler(), presets(), tabs());
+const BUNDLE = withExtensions(citations(), codeGroup(), details(), listTable(), spoiler(), presets(), tabs());
 const EXTENSION_OPTIONS = { extensions: BUNDLE.extensions, renderers: BUNDLE.renderers };
 export { carveToEditorDocument } from './editor';
 
