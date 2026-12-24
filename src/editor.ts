@@ -6,6 +6,7 @@
  * engine's writer, so divs, titles, attributes, fence info and task states keep
  * their structure after an edit.
  */
+import { editListTable, fillEmptyCells, openEmptyCells, type TableEdit } from './list-table';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { isHistoryTransaction } from '@tiptap/pm/history';
 import type { EditorView } from '@tiptap/pm/view';
@@ -59,7 +60,8 @@ export const EDITOR_EXTENSIONS: Extensions = [
 export type SaveLoss = Pick<carve.Diagnostic, 'code' | 'message' | 'path'>;
 
 /** Carve source for a kit document. A tree the writer cannot spell is written in the nearest form, and `losses` takes its report. */
-function writeDocument(json: JSONContent, source?: string, losses: SaveLoss[] = []): string {
+function writeDocument(document: JSONContent, source?: string, losses: SaveLoss[] = []): string {
+  const json = fillEmptyCells(document);
   try {
     if (source !== undefined) {
       const edited = preserveSingleTextEdit(json, source);
@@ -110,7 +112,7 @@ function preserveSingleTextEdit(json: JSONContent, source: string): string | nul
 
 /** Carve source prepared for the editor. */
 export function carveToEditorDocument(source: string): EditorDocument {
-  return { source, content: carveToProseMirror(source, { engine: carve }) };
+  return { source, content: openEmptyCells(carveToProseMirror(source, { engine: carve })) };
 }
 
 /** Canonical markup the editor writes for `source`: the engine's writer over the kit's tree. */
@@ -139,6 +141,19 @@ function revealSourcePanels(view: EditorView): boolean {
   const tabs = hiddenPanelTabs(view);
   tabs.forEach(tab => tab.click());
   return tabs.length > 0;
+}
+
+/** Add or delete a row or a column at the cursor, in a pipe table or a list table. */
+export function editTable(editor: Editor, edit: TableEdit): boolean {
+  if (selectionHidden(editor)) return false;
+  const tr = editListTable(editor.state, edit);
+  if (tr !== null) {
+    editor.view.dispatch(tr);
+    editor.view.focus();
+    return true;
+  }
+  const chain = editor.chain().focus();
+  return { addRow: () => chain.addRowAfter(), deleteRow: () => chain.deleteRow(), addColumn: () => chain.addColumnAfter(), deleteColumn: () => chain.deleteColumn() }[edit]().run();
 }
 
 /** Whether the selection sits in a tab panel that is not shown, for example after the reader clicked another tab. */

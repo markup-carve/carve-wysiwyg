@@ -22,10 +22,11 @@ import carveHighlight from '@markup-carve/carve-grammars/highlightjs/carve.js';
 import { csv, tsv } from '@markup-carve/carve-grammars/highlightjs/delimited.js';
 import { applyLanguageDiff } from '@markup-carve/carve-grammars/diff';
 import { lint } from '@markup-carve/carve';
-import { type InspectorAttributes, applyInspectedAttributes, canonicalCarve, carveToEditorDocument, createCarveEditor, editorToCarve, insertCarve, inspectedNode, inspectorTreeFields, isInspectorField, onInspectorUpdate, type SaveLoss, readInspectorFields, selectionHidden, setCarveDocument, setEditorFrontmatter, toggleOrderedList } from './editor';
+import { type InspectorAttributes, applyInspectedAttributes, canonicalCarve, carveToEditorDocument, createCarveEditor, editorToCarve, editTable, insertCarve, inspectedNode, inspectorTreeFields, isInspectorField, onInspectorUpdate, type SaveLoss, readInspectorFields, selectionHidden, setCarveDocument, setEditorFrontmatter, toggleOrderedList } from './editor';
 import { carveCommentCount, carveHeadingTargets, carveToHtmlRaw, DIAGRAM_LANGUAGES } from './carve-import';
 import { AUTHORING_RECIPES, lineDiff, recipeById } from './authoring';
 import { SAMPLE } from './sample';
+import { inListTable, type TableEdit } from './list-table';
 import { isLintHint, lintFindingLabel, lintFindingRange } from './lint-findings';
 import { isDiffPre } from './diff-fence';
 import { upgradeOffer, type UpgradeOffer } from './upgrade-offer';
@@ -646,6 +647,9 @@ alignButtons.forEach(button => button.addEventListener('click', () => {
   editor.chain().focus().alignColumn(button.dataset.align as 'left' | 'center' | 'right').run();
 }));
 
+const tableButtons = document.querySelectorAll<HTMLButtonElement>('[data-table]');
+tableButtons.forEach(button => button.addEventListener('click', () => { editTable(editor, button.dataset.table as TableEdit); }));
+
 const codeBlockButton = $('#open-code-block') as HTMLButtonElement;
 
 function updateToolbarState(): void {
@@ -655,6 +659,8 @@ function updateToolbarState(): void {
   codeBlockButton.setAttribute('aria-pressed', String(editor.isActive('codeBlock')));
   const inTable = editor.isActive('table');
   alignButtons.forEach(button => { button.disabled = !inTable; });
+  const editable = inTable || inListTable(editor.state);
+  tableButtons.forEach(button => { button.disabled = !editable; });
 }
 
 const toolbarCommands: Record<string, () => void> = {
