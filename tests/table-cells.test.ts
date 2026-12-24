@@ -1,8 +1,8 @@
 /** Tables whose cells hold blocks, and what the editor says about content Carve cannot hold. */
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Editor } from '@tiptap/core';
-import { carveToHtmlRaw } from '../src/carve-import';
-import { createCarveEditor, editorToCarve, hasBlockCells, type SaveLoss } from '../src/editor';
+import { carveCommentCount, carveHeadingTargets, carveToHtmlRaw } from '../src/carve-import';
+import { blockTableSource, createCarveEditor, editorToCarve, type SaveLoss } from '../src/editor';
 
 let editor: Editor;
 afterEach(() => editor.destroy());
@@ -32,10 +32,40 @@ describe('pasting a table with blocks in its cells', () => {
   });
 
   it('leaves a table with plain cells to the editor', () => {
-    expect(hasBlockCells(TABLE.replace(/<ul>.*<\/ul>/, 'x'))).toBe(false);
-    expect(hasBlockCells(TABLE.replace(/<ul>.*<\/ul>/, '<p>x</p>'))).toBe(false);
-    expect(hasBlockCells('<ul><li>x</li></ul>')).toBe(false);
-    expect(hasBlockCells(TABLE.replace(/<ul>.*<\/ul>/, '<p>x</p><p>y</p>'))).toBe(true);
+    for (const cell of ['x', '<p>x</p>', '<div>x</div>', '<div><div>x</div></div>', 'a <b>c</b>']) expect(blockTableSource(TABLE.replace(/<ul>.*<\/ul>/, cell)), cell).toBeNull();
+    expect(blockTableSource('<ul><li>x</li></ul>')).toBeNull();
+    open('');
+  });
+
+  it.each(['<p>First</p><p>Second</p>', 'First<p>Second</p>', '<p>First</p><div>Second</div>', '<div><div>First</div><div>Second</div></div>', '<pre>First\nSecond</pre>'])('keeps the blocks of %s', cell => {
+    open('Start\n').commands.setTextSelection(6);
+    expect(paste(TABLE.replace(/<ul>.*<\/ul>/, cell))).toBe(true);
+    expect(editorToCarve(editor)).toContain('::: list-table');
+    expect(editorToCarve(editor)).not.toContain('First Second');
+  });
+
+  it('leaves an empty cell to type in, which is no comment', () => {
+    open('Start\n').commands.setTextSelection(6);
+    paste(TABLE.replace('<td>2</td>', '<td></td>'));
+    const types: string[] = [];
+    editor.state.doc.descendants(node => { types.push(node.type.name); });
+    expect(types).not.toContain('carveComment');
+    expect(carveCommentCount(editorToCarve(editor))).toBe(0);
+  });
+
+  it('shows head rows and merged cells as such', () => {
+    open('{header-rows=2}\n::: list-table\n- - A\n  - <\n- - B\n  - C\n- - ^\n  - D\n- - ^\n  - E\n:::\n');
+    const text = (selector: string) => Array.from(editor.view.dom.querySelectorAll(selector), element => element.textContent);
+    expect(text('.list-table-head')).toHaveLength(2);
+    expect(text('.list-table-left')).toEqual(['<']);
+    expect(text('.list-table-up')).toEqual(['^']);
+  });
+
+  it('offers a heading in a cell as a link target', () => {
+    const source = '= Section\n\n::: list-table\n- - = Section\n  - b\n:::\n';
+    const ids = carveHeadingTargets(source).map(({ id }) => id);
+    expect(ids).toHaveLength(2);
+    for (const id of ids) expect(carveToHtmlRaw(source)).toContain(`id="${id}"`);
     open('');
   });
 

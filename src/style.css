@@ -581,18 +581,20 @@ figure[data-carve-figure-group] > figcaption {
 .editor-surface .ProseMirror :is(td, th) > p { margin: 0; }
 .editor-surface .ProseMirror .selectedCell { background: var(--carve-accent-soft); }
 /* A list table (`::: list-table`): an item per row, an item per cell. Shown as the table it renders to, with the
-   blocks of each cell editable in place. The kit's empty first paragraph of a row, or of a cell that starts with a list, holds nothing. */
-.editor-surface .ProseMirror .list-table > ul { display: table; width: 100%; margin: 0; padding: 0; border-collapse: collapse; }
-.editor-surface .ProseMirror .list-table > ul > li { display: table-row; }
-.editor-surface .ProseMirror .list-table > ul > li > p:first-child:not(:last-child),
-.editor-surface .ProseMirror .list-table > ul > li > ul > li > p:first-child:not(:last-child):has(> .ProseMirror-trailingBreak:only-child) { display: none; }
-.editor-surface .ProseMirror .list-table > ul > li > ul { display: contents; }
-.editor-surface .ProseMirror .list-table > ul > li > ul > li { display: table-cell; padding: 0.4rem 0.7rem; border: 1px solid var(--carve-table-boundary); vertical-align: top; }
-.editor-surface .ProseMirror .list-table > ul > li > ul > li > :first-child,
-.editor-surface .ProseMirror .list-table > ul > li > ul > li > p:first-child + ul,
-.editor-surface .ProseMirror .list-table > ul > li > ul > li > p:first-child + ol { margin-block-start: 0; }
-.editor-surface .ProseMirror .list-table > ul > li > ul > li > :last-child { margin-block-end: 0; }
-.editor-surface .ProseMirror .list-table[data-carve*='"header-rows"'] > ul > li:first-child > ul > li { color: var(--carve-table-header); font-weight: 600; }
+   blocks of each cell editable in place. The kit's empty first paragraph of a row, or of a cell that starts with a
+   list, holds nothing. The classes of head rows and merged cells come from list-table.ts. */
+.editor-surface .ProseMirror .list-table > :is(ul, ol) { display: table; width: 100%; margin: 0; padding: 0; border-collapse: collapse; }
+.editor-surface .ProseMirror .list-table > :is(ul, ol) > li { display: table-row; }
+.editor-surface .ProseMirror .list-table > :is(ul, ol) > li > p:first-child:not(:last-child):has(> .ProseMirror-trailingBreak:only-child),
+.editor-surface .ProseMirror .list-table > :is(ul, ol) > li > :is(ul, ol) > li > p:first-child:not(:last-child):has(> .ProseMirror-trailingBreak:only-child) { display: none; }
+.editor-surface .ProseMirror .list-table > :is(ul, ol) > li > :is(ul, ol) { display: contents; }
+.editor-surface .ProseMirror .list-table > :is(ul, ol) > li > :is(ul, ol) > li { display: table-cell; padding: 0.4rem 0.7rem; border: 1px solid var(--carve-table-boundary); vertical-align: top; }
+.editor-surface .ProseMirror .list-table > :is(ul, ol) > li > :is(ul, ol) > li > :first-child,
+.editor-surface .ProseMirror .list-table > :is(ul, ol) > li > :is(ul, ol) > li > p:first-child + :is(ul, ol) { margin-block-start: 0; }
+.editor-surface .ProseMirror .list-table > :is(ul, ol) > li > :is(ul, ol) > li > :last-child { margin-block-end: 0; }
+.editor-surface .ProseMirror .list-table-head > :is(ul, ol) > li { color: var(--carve-table-header); font-weight: 600; }
+.editor-surface .ProseMirror .list-table > :is(ul, ol) > li > :is(ul, ol) > li.list-table-left { border-inline-start: hidden; color: transparent; caret-color: var(--text); }
+.editor-surface .ProseMirror .list-table > :is(ul, ol) > li > :is(ul, ol) > li.list-table-up { border-block-start: hidden; color: transparent; caret-color: var(--text); }
 .editor-surface .ProseMirror .tableWrapper { overflow-x: auto; margin-block-end: var(--carve-space-4, 1rem); }
 
 .editor-surface .ProseMirror .carve-admonition {

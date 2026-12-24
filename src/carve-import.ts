@@ -7,6 +7,8 @@ import { parse, renderWithDocumentTransforms, stringOffsetOfByte, type DocumentN
 import { citations, codeGroup, details, listTable, presets, spoiler, tabs, withExtensions } from '@markup-carve/carve/extensions';
 
 const BUNDLE = withExtensions(citations(), codeGroup(), details(), listTable(), spoiler(), presets(), tabs());
+// A list table takes its rows out of the tree, and the headings in them get no id there.
+const TARGETS = withExtensions(citations(), codeGroup(), details(), spoiler(), presets(), tabs());
 const EXTENSION_OPTIONS = { extensions: BUNDLE.extensions, renderers: BUNDLE.renderers };
 export { carveToEditorDocument } from './editor';
 
@@ -40,7 +42,7 @@ export interface HeadingTarget { id: string; type: 'heading'; label: string }
 
 /** Heading ids as the engine assigns them, including suffixes and Unicode rules. */
 export function carveHeadingTargets(source: string): HeadingTarget[] {
-  const root = parse(source, { extensions: BUNDLE.extensions }) as DocumentNode as unknown as Record<string, unknown>;
+  const root = parse(source, { extensions: TARGETS.extensions }) as DocumentNode as unknown as Record<string, unknown>;
   const found: HeadingTarget[] = [];
   const text = (node: Record<string, unknown>): string => {
     if (typeof node.value === 'string') return node.value;
@@ -66,9 +68,8 @@ export function carveCommentCount(source: string): number {
     if (Array.isArray(value)) { value.forEach(visit); return; }
     if (!value || typeof value !== 'object') return;
     const node = value as Record<string, unknown>;
-    // An empty `{%%}` is the separator the kit writes between two inline nodes.
-    const separator = node.type === 'comment' && node.form === 'braced' && node.value === '';
-    if ((node.type === 'comment' && !separator) || node.type === 'critic_comment') count += 1;
+    // An empty comment says nothing: the kit writes `{%%}` between two inline nodes, and `%%` holds the place of an empty cell.
+    if ((node.type === 'comment' && node.value !== '') || node.type === 'critic_comment') count += 1;
     for (const [key, child] of Object.entries(node)) if (key !== 'pos' && key !== 'attrs') visit(child);
   };
   visit(parse(source).children);

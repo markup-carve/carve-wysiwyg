@@ -3,9 +3,10 @@
  * is only `<` or `^` joins the cell to its left or above (C2-X-076), so a new row or column inside a merged cell
  * takes the same mark.
  */
-import type { JSONContent } from '@tiptap/core';
+import { Extension, type JSONContent } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
-import { type EditorState, TextSelection, type Transaction } from '@tiptap/pm/state';
+import { type EditorState, Plugin, TextSelection, type Transaction } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 
 type Pairs = [string, string][];
 interface CarveData { attrs?: { classes?: string[]; keyValues?: Pairs } }
@@ -185,6 +186,39 @@ export function editListTable(state: EditorState, edit: TableEdit): Transaction 
   });
   return placeCursor(tr, tr.mapping.map(rows[row].cells[Math.min(column, rows[row].cells.length - 1)].pos, -1) + 2);
 }
+
+/** Classes for what a list shows differently from the table it is: head rows, and the marks of merged cells. */
+function tableClasses(doc: ProseMirrorNode): DecorationSet {
+  const found: Decoration[] = [];
+  const mark = (pos: number, node: ProseMirrorNode, name: string): void => { found.push(Decoration.node(pos, pos + node.nodeSize, { class: name })); };
+  doc.descendants((table, tablePos) => {
+    const list = table.type.name === 'carveDiv' && isListTable(table.attrs.carve) ? table.firstChild : null;
+    if (!list || !LISTS.includes(list.type.name)) return;
+    const head = Number((table.attrs.carve as CarveData).attrs?.keyValues?.find(([key]) => key === 'header-rows')?.[1] ?? 0);
+    list.forEach((row, offset, index) => {
+      const rowPos = tablePos + 2 + offset;
+      if (index < head) mark(rowPos, row, 'list-table-head');
+      const cells = row.lastChild;
+      if (!cells || !LISTS.includes(cells.type.name)) return;
+      const start = rowPos + row.nodeSize - 1 - cells.nodeSize + 1;
+      cells.forEach((node, at, column) => {
+        const span = markOf({ node });
+        // In the first column, or the first row of the head or the body, a mark joins nothing and is text.
+        if (span === '<' && column > 0) mark(start + at, node, 'list-table-left');
+        if (span === '^' && index > 0 && index !== head) mark(start + at, node, 'list-table-up');
+      });
+    });
+  });
+  return DecorationSet.create(doc, found);
+}
+
+export const ListTableView = Extension.create({
+  name: 'listTableView',
+  addProseMirrorPlugins: () => [new Plugin<DecorationSet>({
+    state: { init: (_, state) => tableClasses(state.doc), apply: (tr, old) => (tr.docChanged ? tableClasses(tr.doc) : old) },
+    props: { decorations(state) { return this.getState(state); } },
+  })],
+});
 
 /** Whether the cursor stands in a list table whose rows and columns can be edited. */
 export const inListTable = (state: EditorState): boolean => gridAt(state) !== null;

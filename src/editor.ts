@@ -6,7 +6,7 @@
  * engine's writer, so divs, titles, attributes, fence info and task states keep
  * their structure after an edit.
  */
-import { editListTable, fillEmptyCells, openEmptyCells, type TableEdit } from './list-table';
+import { editListTable, fillEmptyCells, ListTableView, openEmptyCells, type TableEdit } from './list-table';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { isHistoryTransaction } from '@tiptap/pm/history';
 import type { EditorView } from '@tiptap/pm/view';
@@ -50,7 +50,7 @@ const CarveShortcuts = Extension.create({
   },
 });
 
-export const EDITOR_EXTENSIONS: Extensions = [
+export const EDITOR_EXTENSIONS: Extensions = [ListTableView, 
   CarveKit,
   CarveShortcuts,
   CarveCodeHighlight,
@@ -125,13 +125,25 @@ export function htmlToCarve(html: string): string {
   return importDocument(html, { from: 'html', rawHtml: false, listTable: true }).source;
 }
 
-const CELL_BLOCKS = 'ul, ol, dl, pre, blockquote, table, h1, h2, h3, h4, h5, h6, hr, p + p, div + div';
-
-/** Whether a table in pasted `html` has a cell with blocks, which a pipe table would flatten into one line. */
-export function hasBlockCells(html: string): boolean {
-  if (!/<table/i.test(html)) return false;
-  const body = new DOMParser().parseFromString(html, 'text/html').body;
-  return Array.from(body.querySelectorAll('td, th')).some(cell => cell.querySelector(CELL_BLOCKS) !== null);
+/** The source of pasted `html` when a table in it has cells with blocks, which a pipe table would flatten into one line. */
+export function blockTableSource(html: string): string | null {
+  if (!/<t[dh]\b/i.test(html)) return null;
+  const page = new DOMParser().parseFromString(html, 'text/html');
+  // Mail and office programs wrap the text of a cell in divs, which mean a paragraph there.
+  Array.from(page.querySelectorAll('td div, th div')).reverse().forEach(div => {
+    if (div.querySelector('p, div, ul, ol, dl, pre, blockquote, table, h1, h2, h3, h4, h5, h6, hr')) {
+      div.replaceWith(...div.childNodes);
+      return;
+    }
+    const paragraph = page.createElement('p');
+    paragraph.append(...div.childNodes);
+    div.replaceWith(paragraph);
+  });
+  const source = htmlToCarve(page.documentElement.outerHTML);
+  // The importer writes such a table as a list table, and it alone knows which cells need one.
+  const isListTable = (node: { type: string; attrs?: { classes?: readonly string[] }; children?: readonly unknown[] }): boolean =>
+    (node.type === 'div' && (node.attrs?.classes?.includes('list-table') ?? false)) || (node.children ?? []).some(child => isListTable(child as typeof node));
+  return isListTable(carve.parse(source) as never) ? source : null;
 }
 
 /** The source each editor was loaded from: an unedited document writes it back byte for byte. */
@@ -201,11 +213,10 @@ export function createCarveEditor(opts: CarveEditorOptions): Editor {
         if (event.key === 'Enter') revealSelectedMetadata(view);
         return false;
       },
-      // The engine's importer writes such a table as a list table, which keeps the blocks of its cells.
       handlePaste(view, event) {
         const html = event.clipboardData?.getData('text/html') ?? '';
-        if (view.state.selection.$from.parent.type.spec.code || !hasBlockCells(html)) return false;
-        return insertCarve(editor, htmlToCarve(html));
+        const source = view.state.selection.$from.parent.type.spec.code ? null : blockTableSource(html);
+        return source !== null && insertCarve(editor, source);
       },
     },
     onTransaction: ({ editor, transaction }) => {
