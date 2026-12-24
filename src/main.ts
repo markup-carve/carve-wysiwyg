@@ -149,6 +149,9 @@ function scheduleMermaid(revision: number): void {
   }, 250);
 }
 
+/** What the last paste left out. */
+let pasteLosses: readonly string[] = [];
+
 function refreshOutputs(carve: string, losses: readonly SaveLoss[] = []): void {
   enhanceFrontmatterEditors();
   const revision = ++previewRevision;
@@ -163,7 +166,13 @@ function refreshOutputs(carve: string, losses: readonly SaveLoss[] = []): void {
     item.textContent = `Not saved as shown: ${loss.message}.`;
     lintEl.append(item);
   });
-  if (!findings.length && !losses.length) {
+  pasteLosses.forEach(loss => {
+    const item = document.createElement('li');
+    item.className = 'save-loss';
+    item.textContent = `Not pasted as shown: ${loss}.`;
+    lintEl.append(item);
+  });
+  if (!findings.length && !losses.length && !pasteLosses.length) {
     const item = document.createElement('li');
     item.className = 'lint-ok';
     item.textContent = 'No lint findings.';
@@ -262,6 +271,7 @@ function loadCarve(source: string): void {
   // document writes back byte for byte (editor.ts). Outputs are refreshed below.
   setCarveDocument(editor, carveToEditorDocument(source));
   loadedSource = source;
+  pasteLosses = [];
   const losses: SaveLoss[] = [];
   refreshOutputs(editorToCarve(editor, losses), losses);
   updateCommentToggle();
@@ -270,6 +280,15 @@ function loadCarve(source: string): void {
 editor = createCarveEditor({
   element: editorEl,
   onUpdate: refreshOutputs,
+  onPaste(losses) {
+    if (!losses.length && !pasteLosses.length) return;
+    pasteLosses = losses;
+    // A paste of nothing but lost content changes no document.
+    queueMicrotask(() => {
+      const unsaved: SaveLoss[] = [];
+      refreshOutputs(editorToCarve(editor, unsaved), unsaved);
+    });
+  },
 });
 new MutationObserver(enhanceFrontmatterEditors).observe(editorEl, { childList: true, subtree: true });
 enhanceFrontmatterEditors();

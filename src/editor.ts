@@ -17,11 +17,14 @@ import * as carve from '@markup-carve/carve';
 import { importDocument } from '@markup-carve/carve';
 import { CarveKit, carveToProseMirror, proseMirrorToTree, serializeToCarve } from '@markup-carve/carve-grammars/tiptap';
 import { CarveCodeHighlight } from './code-highlight';
+import { PasteImport, type PasteLoss } from './paste';
 
 export interface CarveEditorOptions {
   element: HTMLElement;
   content?: string;
   onUpdate?: (carve: string, losses: SaveLoss[]) => void;
+  /** What a paste from another program left out, before its transaction. Empty for any other paste. */
+  onPaste?: (losses: PasteLoss[]) => void;
 }
 
 /** A Carve document prepared for the editor: its source and the kit's ProseMirror document. */
@@ -125,30 +128,6 @@ export function htmlToCarve(html: string): string {
   return importDocument(html, { from: 'html', rawHtml: false, listTable: true }).source;
 }
 
-/** The source of pasted `html` when a table in it has cells with blocks, which a pipe table would flatten into one line. */
-export function blockTableSource(html: string): string | null {
-  if (!/<t[dh]\b/i.test(html)) return null;
-  const page = new DOMParser().parseFromString(html, 'text/html');
-  // Mail and office programs wrap the text of a cell in divs, which mean a paragraph there.
-  // One with an id, a class or a language says more than that and stays.
-  const isLayout = ({ name, value }: Attr): boolean => name === 'style' || name === 'align' || (name === 'dir' && value === 'ltr');
-  Array.from(page.querySelectorAll('td div, th div')).reverse().forEach(div => {
-    if (!Array.from(div.attributes).every(isLayout)) return;
-    if (div.querySelector('p, div, ul, ol, dl, pre, blockquote, table, h1, h2, h3, h4, h5, h6, hr')) {
-      div.replaceWith(...div.childNodes);
-      return;
-    }
-    const paragraph = page.createElement('p');
-    paragraph.append(...div.childNodes);
-    div.replaceWith(paragraph);
-  });
-  const source = htmlToCarve(page.documentElement.outerHTML);
-  // The importer writes such a table as a list table, and it alone knows which cells need one.
-  const isListTable = (node: { type: string; attrs?: { classes?: readonly string[] }; children?: readonly unknown[] }): boolean =>
-    (node.type === 'div' && (node.attrs?.classes?.includes('list-table') ?? false)) || (node.children ?? []).some(child => isListTable(child as typeof node));
-  return isListTable(carve.parse(source) as never) ? source : null;
-}
-
 /** The source each editor was loaded from: an unedited document writes it back byte for byte. */
 const loaded = new WeakMap<Editor, string>();
 
@@ -210,16 +189,11 @@ export function createCarveEditor(opts: CarveEditorOptions): Editor {
   const sourceHistory = new WeakSet<Transaction>();
   const editor = new Editor({
     element: opts.element,
-    extensions: EDITOR_EXTENSIONS,
+    extensions: [...EDITOR_EXTENSIONS, PasteImport.configure({ onPaste: losses => opts.onPaste?.(losses) })],
     editorProps: {
       handleKeyDown(view, event) {
         if (event.key === 'Enter') revealSelectedMetadata(view);
         return false;
-      },
-      handlePaste(view, event) {
-        const html = event.clipboardData?.getData('text/html') ?? '';
-        const source = view.state.selection.$from.parent.type.spec.code ? null : blockTableSource(html);
-        return source !== null && insertCarve(editor, source);
       },
     },
     onTransaction: ({ editor, transaction }) => {
