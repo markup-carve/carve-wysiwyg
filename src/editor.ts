@@ -300,7 +300,8 @@ export function insertCarve(editor: Editor, source: string): boolean {
   const [only] = content;
   // A phrase goes into the line at the cursor, as a word of its own. An image or formula alone is a block.
   if (content.length === 1 && only.type === 'paragraph' && !only.attrs?.carve?.role && !only.attrs?.carve?.attrs
-    && $from.sameParent($to) && $from.parent.type.name === 'paragraph' && $from.parent.content.size) {
+    && $from.sameParent($to) && $from.parent.type.name === 'paragraph' && $from.parent.content.size
+    && !MEDIA_ROLES.has($from.parent.attrs.carve?.role)) {
     const words = [...only.content ?? []];
     const [left, right] = [$from.nodeBefore, $to.nodeAfter];
     if (left && !/[\s(\[]$/.test(left.text ?? '')) words.unshift({ type: 'text', text: ' ' });

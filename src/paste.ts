@@ -11,7 +11,7 @@ import { Plugin, Selection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import * as carve from '@markup-carve/carve';
 import { carveToProseMirror } from '@markup-carve/carve-grammars/tiptap';
-import { openEmptyCells } from './list-table';
+import { isListTable, openEmptyCells } from './list-table';
 
 /** Something in the pasted HTML that has no place in the document. */
 export type PasteLoss = string;
@@ -437,8 +437,10 @@ function pasteTasks(view: EditorView, slice: Slice): boolean {
   const { selection: { $from, empty }, tr } = view.state;
   const list = slice.content.firstChild;
   const depth = $from.depth - 1;
-  // Open any further, it is text copied out of a task.
-  if (!empty || slice.openStart > 1 || slice.content.childCount !== 1 || list?.type.name !== 'taskList' || depth < 1 || $from.node(depth).type.name !== 'taskItem') return false;
+  // The importer's tasks are open by one level. A closed list was copied whole, and one open further is text out of a task.
+  if (!empty || slice.openStart !== 1 || slice.content.childCount !== 1 || list?.type.name !== 'taskList' || depth < 1 || $from.node(depth).type.name !== 'taskItem') return false;
+  // The items of a table row are its cells.
+  if (depth > 4 && isListTable($from.node(depth - 4).attrs.carve)) return false;
   const item = $from.node(depth);
   if ($from.parentOffset !== $from.parent.content.size || $from.index(depth) !== item.childCount - 1) return false;
   const blank = item.childCount === 1 && !item.content.firstChild?.content.size;

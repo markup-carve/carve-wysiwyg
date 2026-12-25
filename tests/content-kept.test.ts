@@ -52,6 +52,13 @@ describe('emptied cells of a list table keep their column', () => {
   });
 });
 
+it.each(['[ ](u)', '[ ]{.x}', '` `'])('a list table cell with %s keeps it', cell => {
+  const source = `::: list-table\n- - a\n  - ${cell}\n- - c\n  - d\n:::\n`;
+  open(source);
+  editor.view.dispatch(editor.state.tr.insertText('x', at('a')));
+  expect(editorToCarve(editor)).toBe(source.replace('- a', '- xa'));
+});
+
 describe('pastes', () => {
   it('take the plain text of HTML without content', () => {
     open('LeftKEEPright\n');
@@ -76,6 +83,20 @@ describe('pastes', () => {
     select('Buy');
     editor.commands.deleteSelection();
     expect(paste({ 'text/html': tasks, 'text/plain': 'milk' })).toBe('- [x] milk\n- [ ] bread\n');
+  });
+  it('keep the list of tasks copied whole', () => {
+    open('{#todos}\n4. [x] a\n5. [ ] b\n').commands.selectAll();
+    const { dom, text } = editor.view.serializeForClipboard(editor.state.selection.content());
+    editor.destroy();
+    open('- [ ] Buy\n').commands.setTextSelection(at('Buy', true));
+    const source = paste({ 'text/html': dom.innerHTML, 'text/plain': text });
+    expect(source).toMatch(/\{#todos start=4\}\n +\. \[x\] a\n/);
+  });
+  it('keep tasks inside the cell of a list table', () => {
+    open('::: list-table\n- - [ ] Buy\n  - [ ] Tea\n- - c\n  - d\n:::\n').commands.setTextSelection(at('Buy', true));
+    const source = paste({ 'text/html': tasks, 'text/plain': 'milk' });
+    expect(source).toContain('    - [x] milk\n');
+    expect(source).toContain('\n  - [ ] Tea\n');
   });
   it('keep tasks pasted into a plain list', () => {
     open('- Buy\n').commands.setTextSelection(at('Buy', true));
@@ -105,6 +126,12 @@ describe('inserts', () => {
     open(source).commands.setTextSelection(at(text, true));
     expect(insertCarve(editor, inserted)).toBe(true);
     expect(editorToCarve(editor)).toBe(expected);
+  });
+  it('a phrase beside an image leaves the image a block', () => {
+    const image = '{#pic width=150}\n![a](u)\n';
+    open(image);
+    expect(insertCarve(editor, '[w]{.x}\n')).toBe(true);
+    expect(editorToCarve(editor)).toContain(image);
   });
   it('a cross-reference keeps the letters of its target', () => {
     expect(recipeById('crossref')!.source({ target: 'Café' })).toBe('</#Café>\n');
