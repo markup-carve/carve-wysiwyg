@@ -127,8 +127,7 @@ describe('inserts', () => {
     expect(insertCarve(editor, inserted)).toBe(true);
     expect(editorToCarve(editor)).toBe(expected);
   });
-  it('a phrase beside an image leaves the image a block', () => {
-    const image = '{#pic width=150}\n![a](u)\n';
+  it.each(['{#pic width=150}\n![a](u)\n', '![a](u)\n%% why\n', '$$`x`\n'])('a phrase beside %j leaves it a block', image => {
     open(image);
     expect(insertCarve(editor, '[w]{.x}\n')).toBe(true);
     expect(editorToCarve(editor)).toContain(image);

@@ -292,6 +292,12 @@ export function setEditorFrontmatter(editor: Editor, source: string): void {
   } else if (to > 0) editor.chain().deleteRange({ from: 0, to }).run();
 }
 
+/** Whether a paragraph is an image or formula of its own. Its role stays when text replaces them; comments and spaces can follow them. */
+function isMediaBlock(node: ProseMirrorNode): boolean {
+  return MEDIA_ROLES.has(node.attrs.carve?.role) && !node.children.some(child => child.isText && child.text?.trim())
+    && node.children.some(child => ['image', 'carveMath'].includes(child.type.name));
+}
+
 /** Insert the blocks of Carve `source` at the selection. */
 export function insertCarve(editor: Editor, source: string): boolean {
   const content = carveToEditorDocument(source).content.content ?? [];
@@ -301,7 +307,7 @@ export function insertCarve(editor: Editor, source: string): boolean {
   // A phrase goes into the line at the cursor, as a word of its own. An image or formula alone is a block.
   if (content.length === 1 && only.type === 'paragraph' && !only.attrs?.carve?.role && !only.attrs?.carve?.attrs
     && $from.sameParent($to) && $from.parent.type.name === 'paragraph' && $from.parent.content.size
-    && !(MEDIA_ROLES.has($from.parent.attrs.carve?.role) && $from.parent.childCount === 1 && $from.parent.firstChild?.isAtom && !$from.parent.firstChild.isText)) {
+    && !isMediaBlock($from.parent)) {
     const words = [...only.content ?? []];
     const [left, right] = [$from.nodeBefore, $to.nodeAfter];
     if (left && !/[\s(\[]$/.test(left.text ?? '')) words.unshift({ type: 'text', text: ' ' });
