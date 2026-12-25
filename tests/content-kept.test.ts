@@ -141,11 +141,11 @@ describe('inserts', () => {
     expect(editorToCarve(editor)).toBe(`${image}\n[w]{.x}\n`);
   });
   it('a phrase between a space and an image comes first', () => {
-    open('![a](u)\n');
+    open('{#pic width=150}\n![a](u)\n');
     editor.view.dispatch(editor.state.tr.insertText(' ', 1));
     editor.commands.setTextSelection(2);
     insertCarve(editor, '[w]{.x}\n');
-    expect(editorToCarve(editor)).toMatch(/^\[w\]\{\.x\}\s+!\[a\]\(u\)\n$/);
+    expect(editorToCarve(editor)).toBe('[w]{.x}\n\n{#pic width=150}\n![a](u)\n');
   });
   it('a phrase goes between two images of one line', () => {
     open('![a](u)\n\n![b](v)\n');

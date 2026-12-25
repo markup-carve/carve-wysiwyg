@@ -319,11 +319,11 @@ export function insertCarve(editor: Editor, source: string): boolean {
     editor.chain().focus().insertContent(words).run();
     return editor.state.doc !== before;
   }
-  // Behind the image: its comment lines stay with it. The kit places what goes beside one with a caption.
-  const behind = $from.pos === $to.pos && $from.parent.type.name === 'paragraph' && isMediaBlock($from.parent)
-    && $from.parent.children.slice(0, $from.index()).some(isMedia);
-  if (behind) editor.chain().focus().insertContentAt($from.after(), content).run();
-  else editor.chain().focus().insertContent(content).run();
+  // Before or behind the whole image: split, it would lose its id or its comment lines. The kit places what goes beside one with a caption.
+  if ($from.pos === $to.pos && $from.parent.type.name === 'paragraph' && isMediaBlock($from.parent)) {
+    const behind = $from.parent.children.slice(0, $from.index()).some(isMedia);
+    editor.chain().focus().insertContentAt(behind ? $from.after() : $from.before(), content).run();
+  } else editor.chain().focus().insertContent(content).run();
   return editor.state.doc !== before;
 }
 
