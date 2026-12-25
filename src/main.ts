@@ -495,7 +495,11 @@ function selectedTaskItem(): { pos: number; node: ProseMirrorNode } | null {
 function syncTaskState(): void {
   const task = selectedTaskItem();
   taskControl.hidden = !task;
-  if (task) taskStateSelect.value = task.node.attrs.carve?.task?.mark ?? (task.node.attrs.checked ? 'x' : ' ');
+  if (!task) return;
+  const checked = Boolean(task.node.attrs.checked);
+  const mark: string | undefined = task.node.attrs.carve?.task?.mark;
+  // A click on the box changes `checked` only, and that is what is saved then.
+  taskStateSelect.value = mark !== undefined && /^[xX]$/.test(mark) === checked ? mark : checked ? 'x' : ' ';
 }
 
 taskStateSelect.addEventListener('change', () => {
@@ -626,7 +630,8 @@ const toolbarActions: Record<string, () => void> = {
   taskList: () => editor.chain().focus().toggleTaskList().run(),
   blockquote: () => editor.chain().focus().toggleBlockquote().run(),
   link: () => {
-    const url = window.prompt('Link URL:');
+    const url = window.prompt('Link URL:', editor.getAttributes('link').href ?? '');
+    if (url === null) return;
     if (url) {
       editor.chain().focus().setLink({ href: url }).run();
     } else {

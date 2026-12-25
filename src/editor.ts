@@ -250,13 +250,15 @@ function bodyStart(doc: ProseMirrorNode): Selection | null {
 
 /** Load a prepared document into the editor, with an undo history of its own. */
 export function setCarveDocument(editor: Editor, doc: EditorDocument): void {
-  const before = editor.state.selection;
+  const { selection: before, doc: previous } = editor.state;
   const selectedNode = before instanceof NodeSelection ? { from: before.from, type: before.node.type } : null;
   editor.commands.setCarveContent(doc.content, { emitUpdate: false });
   // Undo would otherwise bring back the previous document, which `loaded` no longer describes.
-  // A node selection the load kept stays, so the inspector still shows that node after a silent reload.
+  // A selected node stays selected, for the inspector, when nothing but its block changed. Otherwise this is another document.
   const { doc: current, plugins, selection } = editor.state;
-  const reload = selectedNode !== null && selection instanceof NodeSelection
+  const block = before.$from.index(0);
+  const same = previous.childCount === current.childCount && previous.children.every((child, index) => index === block || child.eq(current.child(index)));
+  const reload = selectedNode !== null && same && selection instanceof NodeSelection
     && selection.from === selectedNode.from && selection.node.type === selectedNode.type;
   const start = reload ? selection : bodyStart(current) ?? Selection.atEnd(current);
   editor.view.updateState(EditorState.create({ doc: current, selection: start, plugins }));
@@ -294,6 +296,18 @@ export function setEditorFrontmatter(editor: Editor, source: string): void {
 export function insertCarve(editor: Editor, source: string): boolean {
   const content = carveToEditorDocument(source).content.content ?? [];
   const before = editor.state.doc;
+  const { $from, $to } = editor.state.selection;
+  const [only] = content;
+  // A phrase goes into the line at the cursor, as a word of its own. An image or formula alone is a block.
+  if (content.length === 1 && only.type === 'paragraph' && !only.attrs?.carve?.role && !only.attrs?.carve?.attrs
+    && $from.sameParent($to) && $from.parent.type.name === 'paragraph' && $from.parent.content.size) {
+    const words = [...only.content ?? []];
+    const [left, right] = [$from.nodeBefore, $to.nodeAfter];
+    if (left && !/[\s(\[]$/.test(left.text ?? '')) words.unshift({ type: 'text', text: ' ' });
+    if (right && (!right.isText || /^[\p{L}\p{N}]/u.test(right.text ?? ''))) words.push({ type: 'text', text: ' ' });
+    editor.chain().focus().insertContent(words).run();
+    return editor.state.doc !== before;
+  }
   editor.chain().focus().insertContent(content).run();
   return editor.state.doc !== before;
 }
@@ -380,7 +394,8 @@ export interface InspectorAttributes {
 function validField(name: keyof InspectorFields, value: string | number | null): boolean {
   if (numericFields.some(key => key === name)) {
     if (typeof value !== 'number' || !Number.isSafeInteger(value)) return false;
-    return name === 'start' || (value >= 1 && (name !== 'level' || value <= 6));
+    if (name === 'start') return value >= 0 && value <= 999_999_999;
+    return (value >= 1 && (name !== 'level' || value <= 6));
   }
   if (name === 'kind') return typeof value === 'string' && isAdmonitionKind(value);
   if (value === null) return true;
