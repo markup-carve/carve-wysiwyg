@@ -292,10 +292,12 @@ export function setEditorFrontmatter(editor: Editor, source: string): void {
   } else if (to > 0) editor.chain().deleteRange({ from: 0, to }).run();
 }
 
+const isMedia = (node: ProseMirrorNode): boolean => ['image', 'carveMath'].includes(node.type.name);
+
 /** Whether a paragraph is an image or formula of its own. Its role stays when text replaces them; comments and spaces can follow them. */
 function isMediaBlock(node: ProseMirrorNode): boolean {
   if (!MEDIA_ROLES.has(node.attrs.carve?.role)) return false;
-  const rest = node.children.filter(child => !['image', 'carveMath'].includes(child.type.name));
+  const rest = node.children.filter(child => !isMedia(child));
   return rest.length === node.childCount - 1
     && rest.every(child => child.isText ? !child.text?.trim() : child.type.name === 'carveSoftBreak' || child.attrs.carve?.type === 'comment');
 }
@@ -317,8 +319,10 @@ export function insertCarve(editor: Editor, source: string): boolean {
     editor.chain().focus().insertContent(words).run();
     return editor.state.doc !== before;
   }
-  // Behind the image: its comment lines stay with it.
-  if ($from.pos === $to.pos && $from.parentOffset && isMediaBlock($from.parent)) editor.chain().focus().insertContentAt($from.after(), content).run();
+  // Behind the image: its comment lines stay with it. The kit places what goes beside one with a caption.
+  const behind = $from.pos === $to.pos && $from.parent.type.name === 'paragraph' && isMediaBlock($from.parent)
+    && $from.parent.children.slice(0, $from.index()).some(isMedia);
+  if (behind) editor.chain().focus().insertContentAt($from.after(), content).run();
   else editor.chain().focus().insertContent(content).run();
   return editor.state.doc !== before;
 }

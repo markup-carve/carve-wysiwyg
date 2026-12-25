@@ -132,10 +132,20 @@ describe('inserts', () => {
     expect(insertCarve(editor, '[w]{.x}\n')).toBe(true);
     expect(editorToCarve(editor)).toContain(image);
   });
-  it.each(['![a](u)\n%% why\n', '![a](u)\n', '$$`x`\n%% why\n'])('a phrase behind %j leaves it whole', image => {
-    open(image).commands.setTextSelection(2);
+  it.each(['![a](u)\n%% why\n', '![a](u)\n', '$$`x`\n%% why\n', '![a](u)\n^ Caption\n', '$$`x`\n^ Caption\n'])('a phrase behind %j leaves it whole', image => {
+    open(image);
+    let end = 0;
+    editor.state.doc.descendants((node, pos) => { if (['image', 'carveMath'].includes(node.type.name)) end = pos + node.nodeSize; });
+    editor.commands.setTextSelection(end);
     expect(insertCarve(editor, '[w]{.x}\n')).toBe(true);
     expect(editorToCarve(editor)).toBe(`${image}\n[w]{.x}\n`);
+  });
+  it('a phrase between a space and an image comes first', () => {
+    open('![a](u)\n');
+    editor.view.dispatch(editor.state.tr.insertText(' ', 1));
+    editor.commands.setTextSelection(2);
+    insertCarve(editor, '[w]{.x}\n');
+    expect(editorToCarve(editor)).toMatch(/^\[w\]\{\.x\}\s+!\[a\]\(u\)\n$/);
   });
   it('a phrase goes between two images of one line', () => {
     open('![a](u)\n\n![b](v)\n');
