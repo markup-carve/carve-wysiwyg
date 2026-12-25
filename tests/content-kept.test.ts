@@ -89,6 +89,15 @@ describe('pastes', () => {
     editor.commands.undo();
     expect(editorToCarve(editor)).toBe('- [x] Buy\n  - [ ] Sub\n');
   });
+  it('keep the state of both halves of a task', () => {
+    open('- [>] Buy\n').commands.setTextSelection(at('Buy') + 1);
+    expect(paste({ 'text/html': tasks, 'text/plain': 'milk' })).toBe('- [>] B\n- [x] milk\n- [ ] bread\n- [>] uy\n');
+  });
+  it('keep a heading in a task that tasks are pasted into', () => {
+    open('- [x] == Buy\n').commands.setTextSelection(at('Buy') + 1);
+    const source = paste({ 'text/html': tasks, 'text/plain': 'milk' });
+    for (const kept of ['== B', '[x] milk', '[ ] bread', 'uy']) expect(source).toContain(kept);
+  });
   it('put tasks in place of an empty one', () => {
     open('- [ ] Buy\n').commands.setTextSelection(at('Buy', true));
     select('Buy');

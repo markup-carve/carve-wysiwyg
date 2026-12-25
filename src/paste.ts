@@ -453,8 +453,11 @@ function pasteTasks(view: EditorView, slice: Slice): boolean {
   if (!blank && start) to = from;
   else if (!blank && end) from = to;
   else if (!blank) {
-    // The first half keeps the id.
-    tr.split($from.pos, 2, [{ type: item.type, attrs: { checked: item.attrs.checked } }, { type: $from.parent.type }]);
+    // A task starts with a paragraph.
+    if ($from.parent.type.name !== 'paragraph') return false;
+    // The first half keeps the id, both the state.
+    const task = item.attrs.carve?.task;
+    tr.split($from.pos, 2, [{ type: item.type, attrs: { checked: item.attrs.checked, ...(task === undefined ? {} : { carve: { task } }) } }, { type: $from.parent.type }]);
     from = to = tr.mapping.slice(tr.steps.length - 1).map($from.pos, -1) + 2;
   }
   tr.replaceWith(from, to, list.content);
