@@ -61,6 +61,13 @@ describe('the place of a paste', () => {
     expect(paste('<p>x</p><p>y</p>', '|= A |\n| b |\n', 'b')).toBe('|= A |\n| bx y |\n');
   });
 
+  it.each([
+    ['fills the cell when it comes alone', '', '|= A |\n| x |\n'],
+    ['is text beside other content', '<p>y</p>', '|= A |\n| bx y |\n'],
+  ])('a table pasted into a table cell %s', (_, beside, expected) => {
+    expect(paste(`<table><tr><td>x</td></tr></table>${beside}`, '|= A |\n| b |\n', 'b')).toBe(expected);
+  });
+
   it('reads a copy from an editor as it is', () => {
     expect(paste('<p data-pm-slice="1 1 []">a  <strong>b</strong></p>')).toBe('a  *b*\n');
   });
