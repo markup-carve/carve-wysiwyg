@@ -11,7 +11,7 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view';
 type Pairs = [string, string][];
 interface CarveData { attrs?: { classes?: string[]; keyValues?: Pairs } }
 
-const isListTable = (carve: CarveData | null | undefined): boolean => carve?.attrs?.classes?.[0] === 'list-table';
+export const isListTable = (carve: CarveData | null | undefined): boolean => carve?.attrs?.classes?.[0] === 'list-table';
 const LISTS = ['bulletList', 'orderedList'];
 
 /** `json` with each list table's cells, as the contents of its cell items, passed through `change`. */
@@ -21,7 +21,7 @@ function mapCells(json: JSONContent, change: (content: JSONContent[]) => JSONCon
     return { ...json, content: json.content.map(child => mapCells(child, change)) };
   }
   const items = (list: JSONContent, map: (item: JSONContent) => JSONContent): JSONContent =>
-    LISTS.includes(list.type ?? '') ? { ...list, content: list.content?.map(map) } : list;
+    [...LISTS, 'taskList'].includes(list.type ?? '') ? { ...list, content: list.content?.map(map) } : list;
   const cell = (item: JSONContent): JSONContent => ({
     ...item, content: change(item.content ?? []).map(child => mapCells(child, change)),
   });
@@ -32,11 +32,14 @@ function mapCells(json: JSONContent, change: (content: JSONContent[]) => JSONCon
 }
 
 const isEmptyParagraph = (node: JSONContent | undefined): boolean => node?.type === 'paragraph' && !node.content?.length;
+/** Nothing to write: spaces alone are trimmed when the cell is saved. */
+const isBlankParagraph = (node: JSONContent | undefined): boolean => node?.type === 'paragraph'
+  && (node.content ?? []).every(child => child.type === 'text' && !child.marks?.length && /^[ \t\r\n]*$/.test(child.text ?? ''));
 const isPlaceholder = (node: JSONContent | undefined): boolean => node?.type === 'carveComment' && !node.attrs?.value && node.attrs?.carve?.form === 'line';
 
 /** An empty item has no spelling and would be left out, which shifts the row: it is saved as an empty comment, as the engine's importer does. */
 export const fillEmptyCells = (json: JSONContent): JSONContent => mapCells(json, content =>
-  content.length === 1 && isEmptyParagraph(content[0]) ? [content[0], { type: 'carveComment', attrs: { value: '', carve: { form: 'line' } } }] : content);
+  content.length === 1 && isBlankParagraph(content[0]) ? [{ ...content[0], content: [] }, { type: 'carveComment', attrs: { value: '', carve: { form: 'line' } } }] : content);
 
 /** The reverse of `fillEmptyCells` for the editor, where such a cell is one to type in. */
 export const openEmptyCells = (json: JSONContent): JSONContent => mapCells(json, content =>

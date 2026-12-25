@@ -128,7 +128,7 @@ export const AUTHORING_RECIPES: AuthoringRecipe[] = [
     id: 'crossref', label: 'Cross-reference', group: 'References',
     description: 'A reference to a document ID.',
     fields: [{ name: 'target', label: 'Target ID', value: 'figure-1', required: true }],
-    source: v => `See </#${safeLabel(v.target, 'figure-1')}>.\n`,
+    source: v => `</#${clean(v.target, 'figure-1').replace(/[\s<>]+/g, '-')}>\n`,
   },
   {
     id: 'abbreviation-definition', label: 'Abbreviation definition', group: 'References',

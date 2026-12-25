@@ -250,13 +250,15 @@ function bodyStart(doc: ProseMirrorNode): Selection | null {
 
 /** Load a prepared document into the editor, with an undo history of its own. */
 export function setCarveDocument(editor: Editor, doc: EditorDocument): void {
-  const before = editor.state.selection;
+  const { selection: before, doc: previous } = editor.state;
   const selectedNode = before instanceof NodeSelection ? { from: before.from, type: before.node.type } : null;
   editor.commands.setCarveContent(doc.content, { emitUpdate: false });
   // Undo would otherwise bring back the previous document, which `loaded` no longer describes.
-  // A node selection the load kept stays, so the inspector still shows that node after a silent reload.
+  // A selected node stays selected, for the inspector, when nothing but its block changed. Otherwise this is another document.
   const { doc: current, plugins, selection } = editor.state;
-  const reload = selectedNode !== null && selection instanceof NodeSelection
+  const block = before.$from.index(0);
+  const same = previous.childCount === current.childCount && previous.children.every((child, index) => index === block || child.eq(current.child(index)));
+  const reload = selectedNode !== null && same && selection instanceof NodeSelection
     && selection.from === selectedNode.from && selection.node.type === selectedNode.type;
   const start = reload ? selection : bodyStart(current) ?? Selection.atEnd(current);
   editor.view.updateState(EditorState.create({ doc: current, selection: start, plugins }));
@@ -290,11 +292,38 @@ export function setEditorFrontmatter(editor: Editor, source: string): void {
   } else if (to > 0) editor.chain().deleteRange({ from: 0, to }).run();
 }
 
+const isMedia = (node: ProseMirrorNode): boolean => ['image', 'carveMath'].includes(node.type.name);
+
+/** Whether a paragraph is an image or formula of its own. Its role stays when text replaces them; comments and spaces can follow them. */
+function isMediaBlock(node: ProseMirrorNode): boolean {
+  if (!MEDIA_ROLES.has(node.attrs.carve?.role)) return false;
+  const rest = node.children.filter(child => !isMedia(child));
+  return rest.length === node.childCount - 1
+    && rest.every(child => child.isText ? !child.text?.trim() : child.type.name === 'carveSoftBreak' || child.attrs.carve?.type === 'comment');
+}
+
 /** Insert the blocks of Carve `source` at the selection. */
 export function insertCarve(editor: Editor, source: string): boolean {
   const content = carveToEditorDocument(source).content.content ?? [];
   const before = editor.state.doc;
-  editor.chain().focus().insertContent(content).run();
+  const { $from, $to } = editor.state.selection;
+  const [only] = content;
+  // A phrase goes into the line at the cursor, as a word of its own. An image or formula alone is a block.
+  if (content.length === 1 && only.type === 'paragraph' && !only.attrs?.carve?.role && !only.attrs?.carve?.attrs
+    && $from.sameParent($to) && $from.parent.type.name === 'paragraph' && $from.parent.content.size
+    && !isMediaBlock($from.parent)) {
+    const words = [...only.content ?? []];
+    const [left, right] = [$from.nodeBefore, $to.nodeAfter];
+    if (left && !/[\s(\[]$/.test(left.text ?? '')) words.unshift({ type: 'text', text: ' ' });
+    if (right && (!right.isText || /^[\p{L}\p{N}]/u.test(right.text ?? ''))) words.push({ type: 'text', text: ' ' });
+    editor.chain().focus().insertContent(words).run();
+    return editor.state.doc !== before;
+  }
+  // Before or behind the whole image: split, it would lose its id or its comment lines. The kit places what goes beside one with a caption.
+  if ($from.pos === $to.pos && $from.parent.type.name === 'paragraph' && isMediaBlock($from.parent)) {
+    const behind = $from.parent.children.slice(0, $from.index()).some(isMedia);
+    editor.chain().focus().insertContentAt(behind ? $from.after() : $from.before(), content).run();
+  } else editor.chain().focus().insertContent(content).run();
   return editor.state.doc !== before;
 }
 
@@ -380,7 +409,8 @@ export interface InspectorAttributes {
 function validField(name: keyof InspectorFields, value: string | number | null): boolean {
   if (numericFields.some(key => key === name)) {
     if (typeof value !== 'number' || !Number.isSafeInteger(value)) return false;
-    return name === 'start' || (value >= 1 && (name !== 'level' || value <= 6));
+    if (name === 'start') return value >= 0 && value <= 999_999_999;
+    return (value >= 1 && (name !== 'level' || value <= 6));
   }
   if (name === 'kind') return typeof value === 'string' && isAdmonitionKind(value);
   if (value === null) return true;

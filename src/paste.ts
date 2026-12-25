@@ -7,10 +7,11 @@
  */
 import { type Editor, Extension, type JSONContent } from '@tiptap/core';
 import { DOMParser as SchemaParser, Fragment, type Node as ProseMirrorNode, type ParseOptions, type ResolvedPos, type Schema, Slice } from '@tiptap/pm/model';
-import { Plugin } from '@tiptap/pm/state';
+import { Plugin, Selection } from '@tiptap/pm/state';
+import type { EditorView } from '@tiptap/pm/view';
 import * as carve from '@markup-carve/carve';
 import { carveToProseMirror } from '@markup-carve/carve-grammars/tiptap';
-import { openEmptyCells } from './list-table';
+import { isListTable, openEmptyCells } from './list-table';
 
 /** Something in the pasted HTML that has no place in the document. */
 export type PasteLoss = string;
@@ -188,7 +189,8 @@ function readLists(root: HTMLElement, office: boolean): void {
   for (const item of all(root, 'li')) {
     const checkbox = item.getAttribute('role') === 'checkbox';
     // Google Docs draws the box as an image before the text.
-    if (checkbox && item.firstElementChild?.matches('img')) item.firstElementChild.remove();
+    const first = Array.from(item.childNodes).find(node => node.nodeType === 1 || node.textContent?.trim());
+    if (checkbox && first?.nodeName === 'IMG') first.remove();
     // Every item of an office list holds a paragraph, which says nothing about its spacing.
     if (office || checkbox || item.querySelector('p[role="presentation"]')) unwrapItem(item);
     if (!checkbox) continue;
@@ -204,6 +206,8 @@ function readCode(root: HTMLElement): void {
   for (const code of all(root, 'pre')) {
     all(code, 'br').forEach(rest => rest.replaceWith('\n'));
     for (const line of all(code, 'div, p').reverse()) {
+      const before = line.previousSibling;
+      if (before?.textContent && !/^(DIV|P)$/.test(before.nodeName) && !before.textContent.endsWith('\n')) line.before('\n');
       if (line.nextSibling && !line.textContent?.endsWith('\n')) line.append('\n');
       unwrap(line);
     }
@@ -419,12 +423,33 @@ const PasteParser = Extension.create<PasteOptions>({
           const $target = target;
           target = null;
           const { content, openStart, openEnd } = slice;
+          // Its first item would lose its box to the one it joins, so tasks stand behind it as items.
+          if (content.firstChild?.type.name === 'taskList' && joins(content.firstChild, $target)) return new Slice(content, 1, content.childCount === 1 ? 1 : 0);
           return new Slice(content, joins(content.firstChild, $target) ? openStart : 0, joins(content.lastChild, $target) ? openEnd : 0);
         },
       },
     })];
   },
 });
+
+/** Puts pasted tasks behind the task that the caret is at the end of, or in place of an empty one. */
+function pasteTasks(view: EditorView, slice: Slice): boolean {
+  const { selection: { $from, empty }, tr } = view.state;
+  const list = slice.content.firstChild;
+  const depth = $from.depth - 1;
+  // The importer's tasks are open by one level. A closed list was copied whole, and one open further is text out of a task.
+  if (!empty || slice.openStart !== 1 || slice.content.childCount !== 1 || list?.type.name !== 'taskList' || depth < 1 || $from.node(depth).type.name !== 'taskItem') return false;
+  // The items of a table row are its cells.
+  if (depth > 4 && isListTable($from.node(depth - 4).attrs.carve)) return false;
+  const item = $from.node(depth);
+  if ($from.parentOffset !== $from.parent.content.size || $from.index(depth) !== item.childCount - 1) return false;
+  const blank = item.childCount === 1 && !item.content.firstChild?.content.size;
+  const [from, to] = [blank ? $from.before(depth) : $from.after(depth), $from.after(depth)];
+  tr.replaceWith(from, to, list.content);
+  tr.setSelection(Selection.near(tr.doc.resolve(from + list.content.size), -1));
+  view.dispatch(tr.setMeta('paste', true).scrollIntoView());
+  return true;
+}
 
 /** Reads what is pasted or dropped from another program through the importer. */
 export const PasteImport = Extension.create<PasteOptions, PasteState>({
@@ -439,13 +464,25 @@ export const PasteImport = Extension.create<PasteOptions, PasteState>({
   addProseMirrorPlugins() {
     const { onPaste } = this.options;
     const state = stateOf(this.editor);
-    const handle = (): boolean => {
+    const handle = (slice: Slice): boolean => {
       const { parsed, rejected } = state;
       state.parsed = state.rejected = false;
       // Text pasted into code is not parsed.
       if (!parsed) onPaste([]);
-      return rejected;
+      return rejected || parsed && !slice.size;
     };
-    return [new Plugin({ props: { handlePaste: handle, handleDrop: handle } })];
+    return [new Plugin({
+      props: {
+        handlePaste(view, event, slice) {
+          const unread = state.parsed && !state.rejected && !slice.size;
+          const handled = handle(slice);
+          // HTML without any content, such as an icon, can come with a text for it.
+          const text = unread ? event.clipboardData?.getData('text/plain') : '';
+          if (text?.trim()) return view.pasteText(text, event);
+          return handled || pasteTasks(view, slice);
+        },
+        handleDrop: (_view, _event, slice) => handle(slice),
+      },
+    })];
   },
 });
