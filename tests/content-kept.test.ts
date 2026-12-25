@@ -133,6 +133,13 @@ describe('inserts', () => {
     expect(insertCarve(editor, '[w]{.x}\n')).toBe(true);
     expect(editorToCarve(editor)).toContain(image);
   });
+  it('a phrase goes into text that replaced an image', () => {
+    open('![a](u)\n');
+    editor.view.dispatch(editor.state.tr.replaceWith(1, 2, editor.schema.text('Hello world')));
+    editor.commands.setTextSelection(at('Hello', true));
+    insertCarve(editor, '[w]{.x}\n');
+    expect(editorToCarve(editor)).toBe('Hello [w]{.x} world\n');
+  });
   it('a cross-reference keeps the letters of its target', () => {
     expect(recipeById('crossref')!.source({ target: 'Café' })).toBe('</#Café>\n');
   });
