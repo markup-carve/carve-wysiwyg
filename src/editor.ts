@@ -294,8 +294,10 @@ export function setEditorFrontmatter(editor: Editor, source: string): void {
 
 /** Whether a paragraph is an image or formula of its own. Its role stays when text replaces them; comments and spaces can follow them. */
 function isMediaBlock(node: ProseMirrorNode): boolean {
-  return MEDIA_ROLES.has(node.attrs.carve?.role) && !node.children.some(child => child.isText && child.text?.trim())
-    && node.children.some(child => ['image', 'carveMath'].includes(child.type.name));
+  if (!MEDIA_ROLES.has(node.attrs.carve?.role)) return false;
+  const rest = node.children.filter(child => !['image', 'carveMath'].includes(child.type.name));
+  return rest.length === node.childCount - 1
+    && rest.every(child => child.isText ? !child.text?.trim() : child.type.name === 'carveSoftBreak' || child.attrs.carve?.type === 'comment');
 }
 
 /** Insert the blocks of Carve `source` at the selection. */
@@ -315,7 +317,9 @@ export function insertCarve(editor: Editor, source: string): boolean {
     editor.chain().focus().insertContent(words).run();
     return editor.state.doc !== before;
   }
-  editor.chain().focus().insertContent(content).run();
+  // Behind the image: its comment lines stay with it.
+  if ($from.pos === $to.pos && $from.parentOffset && isMediaBlock($from.parent)) editor.chain().focus().insertContentAt($from.after(), content).run();
+  else editor.chain().focus().insertContent(content).run();
   return editor.state.doc !== before;
 }
 

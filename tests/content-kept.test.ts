@@ -132,6 +132,18 @@ describe('inserts', () => {
     expect(insertCarve(editor, '[w]{.x}\n')).toBe(true);
     expect(editorToCarve(editor)).toContain(image);
   });
+  it.each(['![a](u)\n%% why\n', '![a](u)\n', '$$`x`\n%% why\n'])('a phrase behind %j leaves it whole', image => {
+    open(image).commands.setTextSelection(2);
+    expect(insertCarve(editor, '[w]{.x}\n')).toBe(true);
+    expect(editorToCarve(editor)).toBe(`${image}\n[w]{.x}\n`);
+  });
+  it('a phrase goes between two images of one line', () => {
+    open('![a](u)\n\n![b](v)\n');
+    editor.view.dispatch(editor.state.tr.join(3));
+    editor.commands.setTextSelection(2);
+    insertCarve(editor, '[w]{.x}\n');
+    expect(editorToCarve(editor)).toBe('![a](u) [w]{.x} ![b](v)\n');
+  });
   it('a phrase goes into text that replaced an image', () => {
     open('![a](u)\n');
     editor.view.dispatch(editor.state.tr.replaceWith(1, 2, editor.schema.text('Hello world')));
