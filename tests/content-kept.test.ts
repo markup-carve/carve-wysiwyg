@@ -78,6 +78,17 @@ describe('pastes', () => {
     open(source).commands.setTextSelection(at('Buy', true));
     expect(paste({ 'text/html': tasks, 'text/plain': 'milk' })).toBe(expected);
   });
+  it.each([
+    ['at the start of', 0, 0, '- [x] milk\n- [ ] bread\n- [x] Buy\n  - [ ] Sub\n'],
+    ['into', 1, 1, '- [x] B\n- [x] milk\n- [ ] bread\n- [x] uy\n  - [ ] Sub\n'],
+    ['over a part of', 0, 2, '- [x] milk\n- [ ] bread\n- [x] y\n  - [ ] Sub\n'],
+  ])('put tasks pasted %s a task beside it', (_where, from, to, expected) => {
+    open('- [x] Buy\n  - [ ] Sub\n');
+    editor.commands.setTextSelection({ from: at('Buy') + from, to: at('Buy') + to });
+    expect(paste({ 'text/html': tasks, 'text/plain': 'milk' })).toBe(expected);
+    editor.commands.undo();
+    expect(editorToCarve(editor)).toBe('- [x] Buy\n  - [ ] Sub\n');
+  });
   it('put tasks in place of an empty one', () => {
     open('- [ ] Buy\n').commands.setTextSelection(at('Buy', true));
     select('Buy');

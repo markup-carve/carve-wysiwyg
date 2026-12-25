@@ -432,19 +432,31 @@ const PasteParser = Extension.create<PasteOptions>({
   },
 });
 
-/** Puts pasted tasks behind the task that the caret is at the end of, or in place of an empty one. */
+/** Puts pasted tasks beside the task with the caret, between its halves, or in place of an empty one. */
 function pasteTasks(view: EditorView, slice: Slice): boolean {
-  const { selection: { $from, empty }, tr } = view.state;
+  const { selection, tr } = view.state;
   const list = slice.content.firstChild;
+  if (!selection.$from.sameParent(selection.$to) || !selection.$from.parent.isTextblock) return false;
+  if (!selection.empty) tr.deleteSelection();
+  const { $from } = tr.selection;
   const depth = $from.depth - 1;
   // The importer's tasks are open by one level. A closed list was copied whole, and one open further is text out of a task.
-  if (!empty || slice.openStart !== 1 || slice.content.childCount !== 1 || list?.type.name !== 'taskList' || depth < 1 || $from.node(depth).type.name !== 'taskItem') return false;
+  if (slice.openStart !== 1 || slice.content.childCount !== 1 || list?.type.name !== 'taskList' || depth < 1 || $from.node(depth).type.name !== 'taskItem') return false;
   // The items of a table row are its cells.
   if (depth > 4 && isListTable($from.node(depth - 4).attrs.carve)) return false;
   const item = $from.node(depth);
-  if ($from.parentOffset !== $from.parent.content.size || $from.index(depth) !== item.childCount - 1) return false;
   const blank = item.childCount === 1 && !item.content.firstChild?.content.size;
-  const [from, to] = [blank ? $from.before(depth) : $from.after(depth), $from.after(depth)];
+  const start = !$from.parentOffset && !$from.index(depth);
+  const end = $from.parentOffset === $from.parent.content.size;
+  if (!blank && !start && end && $from.index(depth) !== item.childCount - 1) return false;
+  let [from, to] = [$from.before(depth), $from.after(depth)];
+  if (!blank && start) to = from;
+  else if (!blank && end) from = to;
+  else if (!blank) {
+    // The first half keeps the id.
+    tr.split($from.pos, 2, [{ type: item.type, attrs: { checked: item.attrs.checked } }, { type: $from.parent.type }]);
+    from = to = tr.mapping.slice(tr.steps.length - 1).map($from.pos, -1) + 2;
+  }
   tr.replaceWith(from, to, list.content);
   tr.setSelection(Selection.near(tr.doc.resolve(from + list.content.size), -1));
   view.dispatch(tr.setMeta('paste', true).scrollIntoView());
