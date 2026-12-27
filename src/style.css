@@ -325,7 +325,9 @@ select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .dialog-shell > label,
 .target-picker label { display: grid; gap: .2rem; font-size: .8rem; color: var(--muted); }
 .inspector-task { margin-bottom: .65rem; }
-.inspector-task[hidden] { display: none; }
+.inspector-task[hidden],
+.search-label[hidden],
+.recipe-list[hidden] { display: none; }
 .inspector input,
 .inspector select,
 .dialog-shell input,
