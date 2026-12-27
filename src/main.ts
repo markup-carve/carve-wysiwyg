@@ -27,7 +27,7 @@ import { carveCommentCount, carveHeadingTargets, carveToHtmlRaw, DIAGRAM_LANGUAG
 import { AUTHORING_RECIPES, lineDiff, recipeById } from './authoring';
 import { SAMPLE } from './sample';
 import { inListTable, type TableEdit } from './list-table';
-import { isLintHint, lintFindingLabel, lintFindingRange } from './lint-findings';
+import { isLintHint, lintPositions } from './lint-findings';
 import { isDiffPre } from './diff-fence';
 import { upgradeOffer, type UpgradeOffer } from './upgrade-offer';
 import { disposeDiagrams, renderDiagrams, showDiagramError } from './diagrams';
@@ -178,14 +178,15 @@ function refreshOutputs(carve: string, losses: readonly SaveLoss[] = []): void {
     item.textContent = 'No lint findings.';
     lintEl.append(item);
   } else {
+    const positions = lintPositions(findings.length ? carve : '');
     findings.forEach(finding => {
       const item = document.createElement('li');
       if (isLintHint(finding)) item.className = 'lint-hint';
       const button = document.createElement('button');
       button.type = 'button';
-      button.textContent = lintFindingLabel(finding, carve);
+      button.textContent = positions.label(finding);
+      const range = positions.range(finding);
       button.addEventListener('click', () => {
-        const range = lintFindingRange(finding, carve);
         sourceEl.focus();
         sourceEl.setSelectionRange(range.start, range.end);
       });

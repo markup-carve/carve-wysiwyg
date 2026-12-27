@@ -309,20 +309,70 @@ export function recipeById(id: string): AuthoringRecipe | undefined {
   return AUTHORING_RECIPES.find(recipe => recipe.id === id);
 }
 
+/** Part of a diff that is still to do: lines `aFrom` to `aTo` before, and `bFrom` to `bTo` after. */
+type Box = [aFrom: number, aTo: number, bFrom: number, bTo: number];
+
+/**
+ * A point in the middle of a shortest edit of `box`, whose sides differ at both ends: Myers' diff from the start and
+ * from the end at once. `forward` and `backward` hold the furthest line reached on each diagonal.
+ */
+function middleOf(a: string[], b: string[], [aFrom, aTo, bFrom, bTo]: Box, forward: Int32Array, backward: Int32Array): [number, number] {
+  const n = aTo - aFrom;
+  const m = bTo - bFrom;
+  const delta = n - m;
+  const zero = m + 1;
+  forward[zero + 1] = backward[zero + 1] = 0;
+  for (let d = 0; ; d += 1) {
+    // An edit of d lines takes no more than n away and adds no more than m.
+    const low = Math.max(-d, d - 2 * m);
+    const high = Math.min(d, 2 * n - d);
+    for (let k = low; k <= high; k += 2) {
+      let x = k === -d || (k !== d && forward[zero + k - 1] < forward[zero + k + 1]) ? forward[zero + k + 1] : forward[zero + k - 1] + 1;
+      while (x < n && x - k < m && a[aFrom + x] === b[bFrom + x - k]) x += 1;
+      forward[zero + k] = x;
+      if (delta % 2 !== 0 && Math.abs(delta - k) < d && x + backward[zero + delta - k] >= n) return [aFrom + x, bFrom + x - k];
+    }
+    for (let k = low; k <= high; k += 2) {
+      let x = k === -d || (k !== d && backward[zero + k - 1] < backward[zero + k + 1]) ? backward[zero + k + 1] : backward[zero + k - 1] + 1;
+      while (x < n && x - k < m && a[aTo - 1 - x] === b[bTo - 1 - x + k]) x += 1;
+      backward[zero + k] = x;
+      if (delta % 2 === 0 && Math.abs(delta - k) <= d && x + forward[zero + delta - k] >= n) return [aTo - x, bTo - x + k];
+    }
+  }
+}
+
 export function lineDiff(before: string, after: string): string {
   if (before === after) return 'No source normalization.';
   const left = before.split('\n');
   const right = after.split('\n');
-  const lengths = Array.from({ length: left.length + 1 }, () => Array(right.length + 1).fill(0) as number[]);
-  for (let i = left.length - 1; i >= 0; i -= 1) for (let j = right.length - 1; j >= 0; j -= 1) {
-    lengths[i][j] = left[i] === right[j] ? lengths[i + 1][j + 1] + 1 : Math.max(lengths[i + 1][j], lengths[i][j + 1]);
+  const [inLeft, inRight] = [new Set(left), new Set(right)];
+  // Only a line that stands in both texts can be kept.
+  const removed = left.map(line => !inRight.has(line));
+  const added = right.map(line => !inLeft.has(line));
+  const leftAt = [...left.keys()].filter(index => !removed[index]);
+  const rightAt = [...right.keys()].filter(index => !added[index]);
+  const a = leftAt.map(index => left[index]);
+  const b = rightAt.map(index => right[index]);
+  const forward = new Int32Array(a.length + b.length + 4);
+  const backward = new Int32Array(a.length + b.length + 4);
+  const boxes: Box[] = [[0, a.length, 0, b.length]];
+  for (let box = boxes.pop(); box; box = boxes.pop()) {
+    let [aFrom, aTo, bFrom, bTo] = box;
+    while (aFrom < aTo && bFrom < bTo && a[aFrom] === b[bFrom]) { aFrom += 1; bFrom += 1; }
+    while (aFrom < aTo && bFrom < bTo && a[aTo - 1] === b[bTo - 1]) { aTo -= 1; bTo -= 1; }
+    if (aFrom === aTo) rightAt.slice(bFrom, bTo).forEach(index => { added[index] = true; });
+    else if (bFrom === bTo) leftAt.slice(aFrom, aTo).forEach(index => { removed[index] = true; });
+    else {
+      const [x, y] = middleOf(a, b, [aFrom, aTo, bFrom, bTo], forward, backward);
+      boxes.push([aFrom, x, bFrom, y], [x, aTo, y, bTo]);
+    }
   }
   const rows: string[] = [];
   let i = 0; let j = 0;
   while (i < left.length || j < right.length) {
-    if (left[i] === right[j]) { i += 1; j += 1; }
-    else if (j < right.length && (i === left.length || lengths[i][j + 1] > lengths[i + 1][j])) rows.push(`+ ${right[j++]}`);
-    else rows.push(`- ${left[i++]}`);
+    if (removed[i]) rows.push(`- ${left[i++]}`);
+    else if (added[j]) rows.push(`+ ${right[j++]}`);
+    else { i += 1; j += 1; }
   }
   return rows.join('\n');
 }
