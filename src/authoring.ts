@@ -322,11 +322,10 @@ function middleOf(a: string[], b: string[], [aFrom, aTo, bFrom, bTo]: Box, forwa
   const delta = n - m;
   const zero = m + 1;
   forward[zero + 1] = backward[zero + 1] = 0;
-  // Nothing comes from the diagonals beside the box.
-  forward[zero - m - 1] = backward[zero - m - 1] = forward[zero + n + 1] = backward[zero + n + 1] = -1;
   for (let d = 0; ; d += 1) {
-    const low = d <= m ? -d : (d - m) % 2 - m;
-    const high = d <= n ? d : n - (d - n) % 2;
+    // An edit of d lines takes no more than n away and adds no more than m.
+    const low = Math.max(-d, d - 2 * m);
+    const high = Math.min(d, 2 * n - d);
     for (let k = low; k <= high; k += 2) {
       let x = k === -d || (k !== d && forward[zero + k - 1] < forward[zero + k + 1]) ? forward[zero + k + 1] : forward[zero + k - 1] + 1;
       while (x < n && x - k < m && a[aFrom + x] === b[bFrom + x - k]) x += 1;

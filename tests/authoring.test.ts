@@ -126,11 +126,10 @@ describe('authoring support utilities', () => {
     expect(lineDiff(before, after)).toBe(expected);
   });
 
+  // Work that grows with the square of the lines takes far longer than the time limit of a test here.
   it('needs little time for a short text that grew long', () => {
-    const added = Array.from({ length: 20_000 }, (_, index) => `Line ${index}\n`).join('\n');
-    const start = performance.now();
+    const added = Array.from({ length: 100_000 }, (_, index) => `Line ${index}\n`).join('\n');
     expect(lineDiff('A\n\nB\n', `${added}\nA\n\nB\n\nC\n`).split('\n').every(row => row.startsWith('+ '))).toBe(true);
-    expect(performance.now() - start).toBeLessThan(1000);
   });
 
   it('needs little memory for edits in a long document', () => {
