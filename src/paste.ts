@@ -427,11 +427,11 @@ function pastedSlice(dom: Node, schema: Schema, report: (losses: PasteLoss[]) =>
 const escapeText = (text: string): string => text.replace(/[&<>]/g, character => `&#${character.charCodeAt(0)};`);
 
 /** What the parser did with the current paste, for the handler that decides about it. */
-interface PasteState { parsed: boolean; rejected: boolean }
+interface PasteState { parsed: boolean; rejected: boolean; dropping: boolean }
 interface PasteOptions {
   onPaste: (losses: PasteLoss[]) => void;
-  /** The document as HTML, for the ids it has. */
-  html: () => string;
+  /** A document as HTML, for the ids it has. */
+  html: (doc: ProseMirrorNode) => string;
 }
 
 const stateOf = (editor: Editor): PasteState => (editor.storage as unknown as { pasteImport: PasteState }).pasteImport;
@@ -444,7 +444,8 @@ const PasteParser = Extension.create<PasteOptions>({
   // Behind the kit's own parser, which asks the next one and adapts its slice to a figure.
   priority: 1,
   addProseMirrorPlugins() {
-    const { schema } = this.editor;
+    const { editor } = this;
+    const { schema } = editor;
     const { onPaste, html } = this.options;
     const state = stateOf(this.editor);
     const fallback = SchemaParser.fromSchema(schema);
@@ -459,7 +460,10 @@ const PasteParser = Extension.create<PasteOptions>({
           return fallback.parseSlice(dom, options);
         }
         target = options?.context ?? caret();
-        const slice = pastedSlice(dom, schema, onPaste, html);
+        const { doc, selection } = editor.state;
+        const $target = target;
+        const replaces = !state.dropping && !selection.empty && $target.pos === selection.from;
+        const slice = pastedSlice(dom, schema, onPaste, () => html(replaces ? docWithout(dom, $target) : doc));
         state.rejected = slice === Slice.empty;
         return slice ?? fallback.parseSlice(dom, options);
       },
@@ -479,6 +483,20 @@ const PasteParser = Extension.create<PasteOptions>({
       while (depth > 0 && !/[iI]tem$/.test($target.node(depth).type.name)) depth--;
       return depth > 0 && !isCell($target, depth);
     };
+    const openFor = ({ content, openStart, openEnd }: Slice, $target: ResolvedPos): Slice => {
+      // Its first item would lose its box to the one it joins, so tasks stand behind it as items.
+      if (content.firstChild?.type.name === 'taskList' && joins(content.firstChild, $target)) return new Slice(content, 1, content.childCount === 1 ? 1 : 0);
+      return new Slice(content, joins(content.firstChild, $target) ? openStart : 0, joins(content.lastChild, $target) ? openEnd : 0);
+    };
+    /** The document once the paste replaced the selection, without the ids of the paste: those left are taken. */
+    const docWithout = (dom: Node, $target: ResolvedPos): ProseMirrorNode => {
+      const copy = ((dom as Element).closest?.('table') ?? dom).cloneNode(true) as Element;
+      all(copy, '[id]').forEach(element => element.removeAttribute('id'));
+      const slice = pastedSlice(copy, schema, () => {}, () => '') ?? Slice.empty;
+      const tr = editor.state.tr.replaceSelection(openFor(Slice.maxOpen(slice.content), $target));
+      // Applied, so that the kit repairs what a cell cannot hold.
+      return editor.state.apply(tr.setMeta('paste', true)).doc;
+    };
     return [new Plugin({
       props: {
         clipboardParser: parser as unknown as SchemaParser,
@@ -486,10 +504,7 @@ const PasteParser = Extension.create<PasteOptions>({
           if (!target) return slice;
           const $target = target;
           target = null;
-          const { content, openStart, openEnd } = slice;
-          // Its first item would lose its box to the one it joins, so tasks stand behind it as items.
-          if (content.firstChild?.type.name === 'taskList' && joins(content.firstChild, $target)) return new Slice(content, 1, content.childCount === 1 ? 1 : 0);
-          return new Slice(content, joins(content.firstChild, $target) ? openStart : 0, joins(content.lastChild, $target) ? openEnd : 0);
+          return openFor(slice, $target);
         },
       },
     })];
@@ -549,7 +564,7 @@ export const PasteImport = Extension.create<PasteOptions, PasteState>({
   // Ahead of every other handler, which would replace the selection with nothing.
   priority: 1000,
   addOptions: () => ({ onPaste: () => {}, html: () => '' }),
-  addStorage: (): PasteState => ({ parsed: false, rejected: false }),
+  addStorage: (): PasteState => ({ parsed: false, rejected: false, dropping: false }),
   addExtensions() {
     return [PasteParser.configure(this.options)];
   },
@@ -558,13 +573,18 @@ export const PasteImport = Extension.create<PasteOptions, PasteState>({
     const state = stateOf(this.editor);
     const handle = (slice: Slice): boolean => {
       const { parsed, rejected } = state;
-      state.parsed = state.rejected = false;
+      state.parsed = state.rejected = state.dropping = false;
       // Text pasted into code is not parsed.
       if (!parsed) onPaste([]);
       return rejected || parsed && !slice.size;
     };
     return [new Plugin({
       props: {
+        handleDOMEvents: {
+          // A drop leaves the selection where it is.
+          drop: () => { state.dropping = true; },
+          paste: () => { state.dropping = false; },
+        },
         handlePaste(view, event, slice) {
           const unread = state.parsed && !state.rejected && !slice.size;
           const handled = handle(slice);

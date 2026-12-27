@@ -296,6 +296,56 @@ describe('ids in a paste', () => {
     expect(editorToCarve(editor)).toBe('{#here}\nText\n\n[j](#here)\n');
   });
 
+  /** The source after `html` replaces the text from `first` to `last`. */
+  const replace = (html: string, source: string, first: string, last = first): string => {
+    paste('', source);
+    let [from, to] = [-1, -1];
+    editor.state.doc.descendants((node, pos) => {
+      if (node.text === first) from = pos;
+      if (node.text === last) to = pos + last.length;
+    });
+    editor.commands.setTextSelection({ from, to });
+    editor.view.pasteHTML(html, new Event('paste') as ClipboardEvent);
+    return editorToCarve(editor);
+  };
+
+  it.each([
+    ['a heading', '{#here}\n== Old\n\nEnd\n', 'Old', '{#here}\n== New\n\n[j](#here)\n\nEnd\n'],
+    ['a heading with a generated id', '== here\n\nEnd\n', 'here', '{#here}\n== New\n\n[j](#here)\n\nEnd\n'],
+    ['a code block', '{#here}\n```\nOld\n```\n\nEnd\n', 'Old', '{#here}\n== New\n\n[j](#here)\n\nEnd\n'],
+  ])('stay when the paste replaces %s that had the same one', (_, source, text, expected) => {
+    expect(replace(`<h2 id="here">New</h2>${link('here')}`, source, text)).toBe(expected);
+  });
+
+  it('stay when the paste replaces several blocks, or a selected one', () => {
+    const html = `<h2 id="here">New</h2>${link('here')}`;
+    expect(replace(html, 'A\n\n{#here}\n== Old\n\nEnd\n', 'A', 'Old')).toBe('{#here}\n== New\n\n[j](#here)\n\nEnd\n');
+    editor.destroy();
+    paste('', '{#here}\n== Old\n\nEnd\n');
+    editor.commands.setNodeSelection(0);
+    editor.view.pasteHTML(html, new Event('paste') as ClipboardEvent);
+    expect(editorToCarve(editor)).toBe('{#here}\n== New\n\n[j](#here)\n\nEnd\n');
+  });
+
+  it.each([
+    ['the block stays', '{#here}\n== Old\n\nEnd\n', 'Old', '{#here}\n== [j](#here)\n\n== New\n\nEnd\n'],
+    ['the cell stays', '|= A |\n|{#here} Old |\n', 'Old', '|= A |\n|{#here} [j](#here) New |\n'],
+    ['another block has them', 'Old\n\n{#here}\nEnd\n', 'Old', '[j](#here)\n\n== New\n\n{#here}\nEnd\n'],
+  ])('are left out when the paste replaces a text and %s', (_, source, text, expected) => {
+    expect(replace(`${link('here')}<h2 id="here">New</h2>`, source, text)).toBe(expected);
+  });
+
+  it('are left out of a drop, which replaces no selection', () => {
+    paste('', '{#here}\n== Old\n\nEnd\n');
+    editor.commands.setTextSelection({ from: 1, to: 4 });
+    editor.view.posAtCoords = () => ({ pos: 1, inside: -1, affinity: 1 });
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData('text/html', `<h2 id="here">New</h2>${link('here')}`);
+    const event = new Event('drop', { bubbles: true, cancelable: true });
+    editor.view.dom.dispatchEvent(Object.assign(event, { dataTransfer, clientX: 0, clientY: 0 }));
+    expect(editorToCarve(editor)).toBe('{#here}\n== New\n\n[j](#here)Old\n\nEnd\n');
+  });
+
   it('do not keep a paragraph from joining a text', () => {
     expect(paste(`<p id="here">x</p>${link('here')}`, 'StartEnd\n', 'Start')).toMatch(/^Startx\n/);
   });
