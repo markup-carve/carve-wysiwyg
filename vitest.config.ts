@@ -7,5 +7,7 @@ export default defineConfig({
     // what does and does not work headless.
     environment: 'happy-dom',
     include: ['tests/**/*.test.ts'],
+    // Without it, an import of the style sheet is empty.
+    css: true,
   },
 });

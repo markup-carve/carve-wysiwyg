@@ -375,11 +375,13 @@ function chooseRecipe(id: string): void {
       option.textContent = `${target.id} (${target.type})`;
       select.append(option);
     });
-    select.onchange = () => {
+    const useTarget = (): void => {
       const target = recipeFields.querySelector<HTMLInputElement>('[name="target"]');
       if (target && select.value) target.value = select.value;
       updateRecipePreview();
     };
+    select.onchange = useTarget;
+    useTarget();
   }
   updateRecipePreview();
   recipeFields.querySelector<HTMLElement>('input, textarea')?.focus();
