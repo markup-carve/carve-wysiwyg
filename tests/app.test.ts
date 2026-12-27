@@ -43,3 +43,24 @@ it('the cross-reference picker keeps its example without a heading to refer to',
   chooseCrossReference('Body\n');
   expect($<HTMLInputElement>('#recipe-fields [name="target"]').value).toBe('figure-1');
 });
+
+it('the editor pane draws every task state', () => {
+  const style = document.head.appendChild(document.createElement('style'));
+  style.textContent = styles;
+  $<HTMLTextAreaElement>('#carve-import').value = ['-', '/', '!', '>', '?', ' ', '_'].map(state => `- [${state}] a\n`).join('');
+  $('#load-carve').click();
+  const boxes = [...document.querySelectorAll<HTMLInputElement>('.ProseMirror li[data-task-state] input')];
+  const look = (box: Element) => {
+    const { background, backgroundImage, borderColor, outline } = getComputedStyle(box);
+    return [background, backgroundImage, borderColor, outline].join();
+  };
+  const looks = boxes.map(look);
+  expect(looks).toHaveLength(7);
+  expect(new Set(looks).size).toBe(6);
+  // The engine reads a paused task as an open one.
+  expect(looks[6]).toBe(looks[5]);
+  boxes[0].click();
+  expect(boxes[0].checked).toBe(true);
+  expect(look(boxes[0])).not.toBe(looks[0]);
+  style.remove();
+});
