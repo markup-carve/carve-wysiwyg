@@ -43,7 +43,7 @@ and admonitions, line blocks, comments, citations, metadata, attributed blocks
 and spans, and task items with an extended state;
 a collapsible **Document metadata** card for common frontmatter fields and raw
 YAML/TOML; a selection-aware attribute inspector, which also sets a task item's state
-(`[ ]`, `[x]`, `[-]`, `[_]`, `[>]`, `[?]`); searchable heading targets;
+(`[ ]`, `[x]`, `[-]`, `[_]`, `[/]`, `[!]`, `[>]`, `[?]`); searchable heading targets;
 live lint findings with source-range navigation; and an explicit
 source-normalization diff. These controls generate Carve source, which the kit
 loads like an imported document.

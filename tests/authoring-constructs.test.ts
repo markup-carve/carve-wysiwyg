@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parse, treesEqual } from '@markup-carve/carve';
+import { type ParagraphNode, parse, treesEqual } from '@markup-carve/carve';
 import { AUTHORING_RECIPES, TASK_STATES } from '../src/authoring';
 import { carveToEditorDocument, carveToHtmlRaw } from '../src/carve-import';
 import { createCarveEditor, editorToCarve, jsonToCarve, setCarveDocument } from '../src/editor';
@@ -50,6 +50,33 @@ describe('palette recipes for constructs that used to need typed source', () => 
     expect(roundTrip(source).trim()).toBe(source.trim());
   });
 
+  it.each(['Test ] bracket', 'a [b', 'x^[n]', 'a `]` b', 'a \\] b', 'end\\'])('keeps the text %j in a footnote, a span and an image', text => {
+    const read = (id: string, values: Record<string, string>) => {
+      const [paragraph] = parse(roundTrip(recipe(id).source(values))).children;
+      return (paragraph as ParagraphNode).children;
+    };
+    expect(read('inline-footnote', { body: text })).toMatchObject([{ value: 'Text' }, { type: 'inline_footnote', children: [{ value: text }] }, { value: '.' }]);
+    expect(read('span', { text, id: 'i', class: 'c' })).toMatchObject([{ type: 'span', attrs: { id: 'i', classes: ['c'] }, children: [{ value: text }] }]);
+    expect(read('figure', { url: 'pic.png', alt: text, caption: 'C', id: 'f' })).toMatchObject([{ type: 'image', alt: text, src: 'pic.png' }]);
+  });
+
+  it('leaves an image URL that Carve cannot hold as it was typed', () => {
+    expect(recipe('figure').source({ url: 'a b.png', alt: 'A', caption: 'C', id: 'f' })).toBe('{#f}\n![A](a b.png)\n^ C\n');
+  });
+
+  it.each(['c#', 'f#', 'c++'])('keeps the language %s of a code block', language => {
+    expect(roundTrip(recipe('code-block').source({ language, body: 'x' }))).toBe(`\`\`\`${language}\nx\n\`\`\`\n`);
+  });
+
+  it.each(['note', 'warning', 'figure', 'sidebar'])('makes a plain container of the class %s', name => {
+    const html = carveToHtmlRaw(roundTrip(recipe('div').source({ class: name, body: 'x' })));
+    expect(html).toBe(`<div class="${name}">\n  <p>x</p>\n</div>`);
+  });
+
+  it('keeps a class with a dot in it', () => {
+    expect(carveToHtmlRaw(recipe('div').source({ class: 'a.b', body: 'x' }))).toContain('<div class="a-b">');
+  });
+
   it('writes a span with only the attributes that were given', () => {
     expect(recipe('span').source({ text: 'x', id: '', class: 'lead' })).toBe('[x]{.lead}\n');
     expect(recipe('span').source({ text: 'x', id: 'a b', class: '' })).toBe('[x]{#a-b}\n');
@@ -58,7 +85,12 @@ describe('palette recipes for constructs that used to need typed source', () => 
   it.each(TASK_STATES)('round-trips the [%s] task state', state => {
     const source = recipe('task-state').source({ state, task: 'Task' });
     expect(source).toBe(`- [${state}] Task\n`);
+    expect(recipe('task-state').fields[0].label).toContain(state);
     expect(roundTrip(source).trim()).toBe(source.trim());
+  });
+
+  it('offers the state of a task that is in progress or blocked', () => {
+    expect(TASK_STATES.map(([state]) => state)).toEqual(expect.arrayContaining(['/', '!']));
   });
 
   it('falls back to [?] for a state Carve does not define', () => {

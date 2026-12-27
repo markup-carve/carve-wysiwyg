@@ -1,10 +1,12 @@
-import { AST_VERSION, write } from '@markup-carve/carve';
+import { AST_VERSION, type ParagraphNode, parse, writeWithDiagnostics } from '@markup-carve/carve';
 
-/** A plain text run written so it reads back as literal Carve text, by the engine's writer. */
-export function escapeCarve(text: string): string {
-  if (!text) return '';
-  return write({ type: 'document', astVersion: AST_VERSION, children: [{ type: 'paragraph', children: [{ type: 'text', value: text }] }] }).replace(/\n$/, '');
-}
+/** A line of inline nodes in Carve source, by the engine's writer. An image of its own has the role. */
+const writeLine = (children: ParagraphNode['children'], role?: ParagraphNode['role']): string => writeWithDiagnostics({
+  type: 'document', astVersion: AST_VERSION, children: [{ type: 'paragraph', children, ...(role ? { role } : {}) }],
+}).source.replace(/\n$/, '');
+
+/** A plain text run written so it reads back as literal Carve text. */
+export const escapeCarve = (text: string): string => (text ? writeLine([{ type: 'text', value: text }]) : '');
 
 export interface AuthoringField {
   name: string;
@@ -45,13 +47,13 @@ const commentFenced = (body: string): string => {
 };
 /** The extended task states and what each one means. */
 export const TASK_STATES: Array<[state: string, meaning: string]> = [
-  ['-', 'dropped'], ['_', 'paused'], ['>', 'deferred'], ['?', 'maybe'],
+  ['-', 'dropped'], ['_', 'paused'], ['/', 'in progress'], ['!', 'blocked'], ['>', 'deferred'], ['?', 'maybe'],
 ];
 const ADMONITIONS = ['note', 'tip', 'warning', 'danger', 'info', 'success', 'example', 'quote'];
 const codeFenced = (language: string, body: string): string => {
   const longest = Math.max(0, ...[...body.matchAll(/`+/g)].map(match => match[0].length));
   const fence = '`'.repeat(Math.max(3, longest + 1));
-  const safeLanguage = clean(language, 'text').replace(/[^\w+./-]/g, '-');
+  const safeLanguage = clean(language, 'text').replace(/[^\w+./#-]/g, '-');
   return `${fence}${safeLanguage}\n${body}\n${fence}\n`;
 };
 const mathFenced = (display: boolean, body: string): string => {
@@ -122,7 +124,11 @@ export const AUTHORING_RECIPES: AuthoringRecipe[] = [
     id: 'inline-footnote', label: 'Inline footnote', group: 'References',
     description: 'A footnote written where it is referenced, with no separate definition.',
     fields: [{ name: 'body', label: 'Footnote text', value: 'An inline note.', required: true }],
-    source: v => `Text^[${escapeCarve(oneLine(clean(v.body, 'An inline note.')))}].\n`,
+    source: v => `${writeLine([
+      { type: 'text', value: 'Text' },
+      { type: 'inline_footnote', children: [{ type: 'text', value: oneLine(clean(v.body, 'An inline note.')) }] },
+      { type: 'text', value: '.' },
+    ])}\n`,
   },
   {
     id: 'crossref', label: 'Cross-reference', group: 'References',
@@ -158,7 +164,7 @@ export const AUTHORING_RECIPES: AuthoringRecipe[] = [
       { name: 'caption', label: 'Caption', value: 'Figure caption' },
       { name: 'id', label: 'ID', value: 'figure-1' },
     ],
-    source: v => `{#${safeLabel(v.id, 'figure-1')}}\n![${clean(v.alt, 'Describe the image')}](${clean(v.url, 'https://example.com/image.png')})\n^ ${clean(v.caption, 'Figure caption')}\n`,
+    source: v => `{#${safeLabel(v.id, 'figure-1')}}\n${writeLine([{ type: 'image', src: clean(v.url, 'https://example.com/image.png'), alt: clean(v.alt, 'Describe the image') }], 'image')}\n^ ${clean(v.caption, 'Figure caption')}\n`,
   },
   {
     id: 'figure-group', label: 'Figure group', group: 'Media',
@@ -187,7 +193,12 @@ export const AUTHORING_RECIPES: AuthoringRecipe[] = [
       { name: 'class', label: 'Class', value: 'sidebar', required: true },
       { name: 'body', label: 'Body', value: 'Write content here.' },
     ],
-    source: v => colonFenced(safeLabel(v.class, 'sidebar'), clean(v.body, 'Write content here.')),
+    source: v => {
+      const name = safeLabel(v.class, 'sidebar').replaceAll('.', '-');
+      // Some names, such as `note` and `figure`, make another container than a div.
+      const plain = parse(`::: ${name}\n:::\n`).children[0].type === 'div';
+      return colonFenced(plain ? name : `{.${name}}`, clean(v.body, 'Write content here.'));
+    },
   },
   {
     id: 'line-block', label: 'Line block', group: 'Containers',
@@ -234,9 +245,9 @@ export const AUTHORING_RECIPES: AuthoringRecipe[] = [
   },
   {
     id: 'task-state', label: 'Task with a state', group: 'Structure',
-    description: 'A task item that is dropped (-), paused (_), deferred (>) or maybe (?).',
+    description: 'A task item that is dropped (-), paused (_), in progress (/), blocked (!), deferred (>) or maybe (?).',
     fields: [
-      { name: 'state', label: 'State (- _ > ?)', value: '?', required: true },
+      { name: 'state', label: 'State (- _ / ! > ?)', value: '?', required: true },
       { name: 'task', label: 'Task', value: 'Decide later' },
     ],
     source: v => {
@@ -265,11 +276,10 @@ export const AUTHORING_RECIPES: AuthoringRecipe[] = [
       { name: 'class', label: 'Class', value: 'highlight' },
     ],
     source: v => {
-      const attrs = [
-        v.id.trim() ? `#${safeLabel(v.id, 'span-1')}` : '',
-        v.class.trim() ? `.${safeLabel(v.class, 'highlight')}` : '',
-      ].filter(Boolean);
-      return `[${escapeCarve(oneLine(clean(v.text, 'styled text')))}]{${attrs.length ? attrs.join(' ') : '.highlight'}}\n`;
+      const id = v.id.trim() && safeLabel(v.id, 'span-1');
+      const name = v.class.trim() && safeLabel(v.class, 'highlight');
+      const attrs = { ...(id ? { id } : {}), ...(name || !id ? { classes: [name || 'highlight'] } : {}) };
+      return `${writeLine([{ type: 'span', attrs, children: [{ type: 'text', value: oneLine(clean(v.text, 'styled text')) }] }])}\n`;
     },
   },
   {
