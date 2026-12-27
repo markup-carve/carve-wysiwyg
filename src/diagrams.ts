@@ -18,10 +18,10 @@ export function showDiagramError(node: HTMLElement, kind: string, error: unknown
   node.after(message);
 }
 
-/** The JSON text a json-mode fence keeps in its `<script type="application/json">` child. */
-function fenceText(node: HTMLElement): string {
-  return node.querySelector('script[type="application/json"]')?.textContent ?? '';
-}
+/** The `<script type="application/json">` child where a json-mode fence keeps its text. A container with its class has none. */
+const fenceScript = (node: HTMLElement): Element | undefined =>
+  Array.from(node.children).find(child => child.matches('script[type="application/json"]'));
+const fenceText = (node: HTMLElement): string => fenceScript(node)?.textContent ?? '';
 
 /** A failed json-mode fence shows its source, which its script child never displays. */
 function showSource(node: HTMLElement, text: string): void {
@@ -112,8 +112,8 @@ async function renderCharts(nodes: HTMLElement[], isCurrent: IsCurrent): Promise
 export async function renderDiagrams(root: HTMLElement, isCurrent: IsCurrent): Promise<void> {
   disposeDiagrams();
   const graphviz = [...root.querySelectorAll<HTMLElement>('pre.graphviz')];
-  const vega = [...root.querySelectorAll<HTMLElement>('div.vega-lite')];
-  const charts = [...root.querySelectorAll<HTMLElement>('div.chart')];
+  const vega = [...root.querySelectorAll<HTMLElement>('div.vega-lite')].filter(fenceScript);
+  const charts = [...root.querySelectorAll<HTMLElement>('div.chart')].filter(fenceScript);
   const jobs: Array<[HTMLElement[], string, (nodes: HTMLElement[], isCurrent: IsCurrent) => Promise<void>]> = [
     [graphviz, 'Graphviz', renderGraphviz],
     [vega, 'Vega-Lite', renderVegaLite],

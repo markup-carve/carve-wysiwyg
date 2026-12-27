@@ -33,7 +33,7 @@ export interface EditorDocument {
   content: JSONContent;
 }
 
-/** The shortcuts the toolbar names (index.html) beyond Tiptap's defaults. */
+/** The shortcuts the toolbar (index.html) and the README name beyond Tiptap's defaults. */
 const CarveShortcuts = Extension.create({
   name: 'carveShortcuts',
   addKeyboardShortcuts() {
@@ -41,6 +41,9 @@ const CarveShortcuts = Extension.create({
     return {
       'Mod-1': heading(1), 'Mod-2': heading(2), 'Mod-3': heading(3),
       'Mod-4': heading(4), 'Mod-5': heading(5), 'Mod-6': heading(6),
+      'Mod-Shift-x': () => this.editor.commands.toggleStrike(),
+      'Mod-Shift-.': () => this.editor.commands.toggleBlockquote(),
+      'Mod-\\': () => this.editor.commands.unsetAllMarks(),
       'Mod-Shift-e': () => this.editor.commands.toggleCodeBlock(),
       'Mod-Shift-i': () => this.editor.commands.toggleMark('carveInsert'),
       'Mod-Shift-d': () => this.editor.commands.toggleMark('carveDelete'),

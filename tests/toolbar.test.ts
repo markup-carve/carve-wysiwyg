@@ -4,9 +4,10 @@
  */
 import { describe, it, expect, afterAll } from 'vitest';
 import indexHtml from '../index.html?raw';
+import readme from '../README.md?raw';
 import { Editor } from '@tiptap/core';
 import { EDITOR_EXTENSIONS, editorToCarve, setCarveDocument } from '../src/editor';
-import { carveToEditorDocument } from '../src/carve-import';
+import { carveToEditorDocument, carveToHtmlRaw } from '../src/carve-import';
 
 const editor = new Editor({
   element: document.createElement('div'),
@@ -58,6 +59,31 @@ describe('toolbar tooltips', () => {
   });
 });
 
+describe('shortcuts of the README', () => {
+  const shortcuts = readme.split('\n').filter(line => line.startsWith('| ') && line.includes('`'))
+    .flatMap(line => [...line.matchAll(/`([^`]+)`/g)].map(match => match[1]));
+
+  it('are bound', () => {
+    const keys = boundKeys();
+    expect(shortcuts).toContain('Mod+\\');
+    // Alt+Shift+K is the app's own document-level handler, not an editor binding.
+    expect(shortcuts.filter(name => !name.startsWith('Alt') && !keys.has(binding(name)))).toEqual([]);
+  });
+
+  it.each([
+    ['Mod+Shift+X', { key: 'X', keyCode: 88, shiftKey: true }, 'a word b', 'a {~word~} b\n'],
+    ['Mod+Shift+.', { key: '>', keyCode: 190, shiftKey: true }, 'a word b', '> a word b\n'],
+    ['Mod+\\', { key: '\\', keyCode: 220 }, 'a */word/* b', 'a word b\n'],
+  ])('%s does what it says', (_name, key, source, expected) => {
+    setCarveDocument(editor, carveToEditorDocument(source));
+    editor.commands.setTextSelection({ from: 3, to: 7 });
+    const event = new KeyboardEvent('keydown', { ...key, ctrlKey: true, bubbles: true, cancelable: true });
+    editor.view.dom.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(editorToCarve(editor)).toBe(expected);
+  });
+});
+
 describe('marks the new toolbar buttons toggle', () => {
   // 0.2 writes a highlight braced (U-067), a heading with `=` (C2-W-035) and a final line feed (C2-W-100).
   it.each([
@@ -83,6 +109,11 @@ describe('marks the new toolbar buttons toggle', () => {
     setCarveDocument(editor, carveToEditorDocument('Above'));
     editor.chain().setTextSelection(6).setHorizontalRule().run();
     expect(editorToCarve(editor)).toContain('\n***');
+  });
+
+  it('names the thematic break as it is written', () => {
+    const title = toolbar.querySelector<HTMLButtonElement>('button[data-command="horizontalRule"]')!.title;
+    expect(carveToHtmlRaw(`Above\n\n${/\((\S+) on its own line\)/.exec(title)![1]}\n`)).toContain('<hr>');
   });
 });
 
