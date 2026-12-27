@@ -84,6 +84,13 @@ describe('shortcuts of the README', () => {
   });
 });
 
+it('clear formatting keeps links, footnotes and tracked changes', () => {
+  setCarveDocument(editor, carveToEditorDocument('*b* [l](u) x^[note] {+i+} [s]{.c}'));
+  editor.commands.selectAll();
+  editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: '\\', keyCode: 220, ctrlKey: true, bubbles: true, cancelable: true }));
+  expect(editorToCarve(editor)).toBe('b [l](u) x^[note] {+i+} [s]{.c}\n');
+});
+
 describe('marks the new toolbar buttons toggle', () => {
   // 0.2 writes a highlight braced (U-067), a heading with `=` (C2-W-035) and a final line feed (C2-W-100).
   it.each([

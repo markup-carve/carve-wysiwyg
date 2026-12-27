@@ -194,10 +194,11 @@ export const AUTHORING_RECIPES: AuthoringRecipe[] = [
       { name: 'body', label: 'Body', value: 'Write content here.' },
     ],
     source: v => {
-      const name = safeLabel(v.class, 'sidebar').replaceAll('.', '-');
+      const name = safeLabel(v.class, 'sidebar');
       // Some names, such as `note` and `figure`, make another container than a div.
       const plain = parse(`::: ${name}\n:::\n`).children[0].type === 'div';
-      return colonFenced(plain ? name : `{.${name}}`, clean(v.body, 'Write content here.'));
+      const opener = name.includes('.') ? `{class="${name}"}` : plain ? name : `{.${name}}`;
+      return colonFenced(opener, clean(v.body, 'Write content here.'));
     },
   },
   {

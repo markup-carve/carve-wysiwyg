@@ -74,7 +74,7 @@ describe('palette recipes for constructs that used to need typed source', () => 
   });
 
   it('keeps a class with a dot in it', () => {
-    expect(carveToHtmlRaw(recipe('div').source({ class: 'a.b', body: 'x' }))).toContain('<div class="a-b">');
+    expect(carveToHtmlRaw(recipe('div').source({ class: 'a.b', body: 'x' }))).toContain('<div class="a.b">');
   });
 
   it('writes a span with only the attributes that were given', () => {
