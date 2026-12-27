@@ -7,7 +7,7 @@
  */
 import { type Editor, Extension, type JSONContent } from '@tiptap/core';
 import { DOMParser as SchemaParser, Fragment, type Node as ProseMirrorNode, type ParseOptions, type ResolvedPos, type Schema, Slice } from '@tiptap/pm/model';
-import { Plugin, Selection } from '@tiptap/pm/state';
+import { Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import * as carve from '@markup-carve/carve';
 import { carveToProseMirror } from '@markup-carve/carve-grammars/tiptap';
@@ -26,7 +26,7 @@ const MEDIA = 'img, video, audio, iframe, svg, canvas, object, embed';
 const CONTAINERS = `${BLOCKS}, ${LAYOUT}, li, dt, dd, summary, figcaption, caption, thead, tbody, tfoot, tr, td, th`;
 const HEADINGS = 'h1, h2, h3, h4, h5, h6';
 const KEPT: Record<string, readonly string[]> = {
-  '*': ['lang', 'title'],
+  '*': ['id', 'lang', 'title'],
   a: ['href'], img: ['src', 'alt', 'width', 'height'], ol: ['start', 'type', 'reversed'], li: ['value'], input: ['type', 'checked'],
   td: ['colspan', 'rowspan'], th: ['colspan', 'rowspan'], video: ['src'], audio: ['src'], iframe: ['src'],
 };
@@ -71,6 +71,12 @@ function markText(element: Element, name: string, except: (inner: Element) => bo
     if (!except(inner)) markText(inner, name, except);
   }
   end();
+}
+
+/** Take an element away and leave its id, which a link may lead to, to `heir`. */
+function unwrapInto(heir: Element, element: Element): void {
+  if (element.id && !heir.id) heir.id = element.id;
+  unwrap(element);
 }
 
 const all = (root: ParentNode, selector: string): HTMLElement[] => Array.from(root.querySelectorAll<HTMLElement>(selector));
@@ -179,7 +185,7 @@ function readWordLists(root: HTMLElement): void {
 /** Take the content of an item out of its paragraph, if that is all the item holds beside further lists. */
 function unwrapItem(item: Element): void {
   const others = Array.from(item.children).filter(child => !child.matches('ul, ol'));
-  if (others.length === 1 && others[0].matches('p')) unwrap(others[0]);
+  if (others.length === 1 && others[0].matches('p')) unwrapInto(item, others[0]);
 }
 
 function readLists(root: HTMLElement, office: boolean): void {
@@ -214,6 +220,11 @@ function readCode(root: HTMLElement): void {
   }
 }
 
+/** What a page calls the controls of a code block, in their text, label or class. */
+const CODE_CONTROL = /copy(?!right)|copied|clipboard|\b(?:expand|collapse|wrap)\b/i;
+const namesControl = (button: Element): boolean =>
+  CODE_CONTROL.test([button.textContent, ...['aria-label', 'title', 'class'].map(name => button.getAttribute(name))].join(' '));
+
 /** Whether a button is a control of a code block, such as the one to copy it, and no part of a text. In doubt it is text. */
 function servesCode(button: Element): boolean {
   if (button.closest('pre')) return true;
@@ -224,44 +235,71 @@ function servesCode(button: Element): boolean {
   let part = button;
   while (part.parentElement && !part.parentElement.querySelector('pre')) part = part.parentElement;
   if (!part.parentElement || !onlyButtons(part)) return false;
+  const group: Element[] = [part];
   const beside = (side: 'previousSibling' | 'nextSibling'): ChildNode | null => {
     let node = part[side];
-    while (node && (blank(node) || onlyButtons(node))) node = node[side];
+    for (; node && (blank(node) || onlyButtons(node)); node = node[side]) if (node.nodeType === 1) group.push(node as Element);
     return node;
   };
   const around = [beside('previousSibling'), beside('nextSibling')];
+  // One known control tells what the buttons in a row with it are.
+  if (!group.some(member => [member, ...all(member, 'button')].some(namesControl))) return false;
   const isBlock = (node: ChildNode | null): boolean => node === null || node.nodeType === 1 && (node as Element).matches(CONTAINERS);
   return around.every(isBlock) && around.some(node => node?.nodeType === 1 && ((node as Element).matches('pre') || !!(node as Element).querySelector('pre')));
 }
 
-function readTables(root: HTMLElement): void {
+/** Office programs write a vertical alignment into every cell, so `suite` leaves it out. */
+function readTables(root: HTMLElement, suite: boolean): void {
   for (const cell of all(root, 'td, th')) {
     const align = (element: Element): string => styleOf(element, 'text-align') || (element.getAttribute('align') ?? '').toLowerCase();
     const inner = Array.from(cell.children).map(align);
     const own = inner.length && inner.every(value => value !== '' && value === inner[0]) ? inner[0] : align(cell);
+    const vertical = suite ? '' : styleOf(cell, 'vertical-align') || (cell.getAttribute('valign') ?? '').toLowerCase();
     cell.removeAttribute('style');
-    if (own === 'right' || own === 'center') cell.setAttribute('style', `text-align:${own}`);
-    if (cell.children.length === 1 && cell.children[0].matches('p') && cell.textContent?.trim() === cell.children[0].textContent?.trim()) unwrap(cell.children[0]);
+    const kept = [
+      ...(/^(left|center|right)$/.test(own) ? [`text-align:${own}`] : []),
+      ...(/^(top|middle|bottom)$/.test(vertical) ? [`vertical-align:${vertical}`] : []),
+    ];
+    if (kept.length) cell.setAttribute('style', kept.join(';'));
+    if (cell.children.length === 1 && cell.children[0].matches('p') && cell.textContent?.trim() === cell.children[0].textContent?.trim()) unwrapInto(cell, cell.children[0]);
   }
   all(root, 'colgroup').forEach(group => group.remove());
+}
+
+/** Pages are full of ids. Only the one that a link in the paste leads to says something. */
+function dropIds(root: HTMLElement): void {
+  // The icon that a heading has as a link to itself is no text.
+  const links = all(root, 'a[href^="#"]').filter(link => link.textContent?.trim() || link.querySelector(MEDIA));
+  const targets = new Set(links.map(link => {
+    const target = (link.getAttribute('href') ?? '').slice(1);
+    try {
+      return decodeURIComponent(target);
+    } catch {
+      return target;
+    }
+  }));
+  // A link leads to the first element with its id. A wrapper in a cell keeps its id in any case.
+  for (const element of all(root, '[id]')) if (!targets.delete(element.id) && !element.matches('td div, th div')) element.removeAttribute('id');
 }
 
 /** Reduce the HTML of another program to what it says, in the elements that the importer reads. Returns what that changes. */
 export function cleanPaste(root: HTMLElement): PasteLoss[] {
   const losses: PasteLoss[] = [];
   const office = /\bmso-|urn:schemas-microsoft-com|content="LibreOffice/i.test(root.innerHTML);
+  const suite = office || /\bid="docs-internal-guid|<google-sheets-html-origin/i.test(root.innerHTML);
   const comments = root.ownerDocument.createTreeWalker(root, 128);
   const found: Node[] = [];
   while (comments.nextNode()) found.push(comments.currentNode);
   found.forEach(node => node.parentNode?.removeChild(node));
   all(root, 'style, script, meta, link, title, base, noscript, template, br.Apple-interchange-newline, a[href^="#"] svg, svg[aria-hidden="true"]').forEach(element => element.remove());
+  dropIds(root);
   const controls = all(root, 'button').filter(servesCode);
   controls.forEach(button => button.remove());
   all(root, 'button').forEach(unwrap);
   readCode(root);
   readStyles(root);
   readLists(root, office);
-  readTables(root);
+  readTables(root, suite);
   for (const section of all(root, 'details').reverse()) {
     losses.push('a collapsible section is pasted open');
     all(section, 'summary').forEach(summary => {
@@ -290,10 +328,12 @@ export function cleanPaste(root: HTMLElement): PasteLoss[] {
     // A block in a cell keeps an id, which a link may lead to.
     if (element.id && element.closest('td, th')) continue;
     if (element.querySelector(BLOCKS) || !element.textContent?.trim() && !element.querySelector(MEDIA)) {
-      unwrap(element);
+      const heir = element.id && Array.from(element.children).find(child => !child.id && child.matches(BLOCKS) && (child.textContent?.trim() || child.querySelector(MEDIA)));
+      unwrapInto(heir || element, element);
       continue;
     }
     const paragraph = element.ownerDocument.createElement('p');
+    if (element.id) paragraph.id = element.id;
     paragraph.append(...element.childNodes);
     element.replaceWith(paragraph);
   }
@@ -306,7 +346,6 @@ export function cleanPaste(root: HTMLElement): PasteLoss[] {
       if (kept.includes(attribute.name) && !(attribute.name === 'lang' && office)) continue;
       if (attribute.name === 'dir' && attribute.value === 'rtl') continue;
       if (attribute.name === 'style' && /^t[dh]$/.test(name)) continue;
-      if (attribute.name === 'id' && name === 'div') continue;
       const language = attribute.name === 'class' && /^(code|pre)$/.test(name) ? /(?:^|\s)(?:lang|language)-(\S+)/.exec(attribute.value)?.[1] : undefined;
       if (language) {
         attribute.value = `language-${language}`;
@@ -326,7 +365,11 @@ export function cleanPaste(root: HTMLElement): PasteLoss[] {
   // The editor takes these as one line, and refuses a paste that brings more.
   all(root, 'caption br, figcaption br, dt br').forEach(rest => rest.replaceWith(' '));
   for (const paragraph of all(root, 'p')) if (!paragraph.textContent?.trim() && !paragraph.querySelector(`${MEDIA}, input`)) paragraph.remove();
-  all(root, 'a').forEach(link => { if (!link.textContent?.trim() && !link.querySelector(MEDIA)) link.remove(); });
+  for (const link of all(root, 'a')) {
+    if (link.textContent?.trim() || link.querySelector(MEDIA)) continue;
+    if (link.id && link.parentElement && !link.parentElement.id) link.parentElement.id = link.id;
+    link.remove();
+  }
   const texts = root.ownerDocument.createTreeWalker(root, 4);
   while (texts.nextNode()) {
     const text = texts.currentNode as Text;
@@ -382,6 +425,9 @@ interface PasteOptions { onPaste: (losses: PasteLoss[]) => void }
 
 const stateOf = (editor: Editor): PasteState => (editor.storage as unknown as { pasteImport: PasteState }).pasteImport;
 
+/** Whether the item at `depth` is a cell of a list table, whose rows are items too. */
+const isCell = ($pos: ResolvedPos, depth: number): boolean => depth > 4 && isListTable($pos.node(depth - 4).attrs.carve);
+
 const PasteParser = Extension.create<PasteOptions>({
   name: 'pasteParser',
   // Behind the kit's own parser, which asks the next one and adapts its slice to a figure.
@@ -411,9 +457,12 @@ const PasteParser = Extension.create<PasteOptions>({
     // ProseMirror opens the first and the last block of a paste, to join them with the text around it. That is right
     // for a paragraph. A list would lose its first item to that text, and a list table would stop being one.
     const joins = (node: ProseMirrorNode | null, $target: ResolvedPos): boolean => {
-      if (!node || node.isTextblock && !node.type.spec.code) return true;
+      // Joined with an empty line, a paragraph would lose its id.
+      if (!node || node.isTextblock && !node.type.spec.code) return !node?.attrs.carve?.attrs?.id || $target.parent.content.size > 0;
       if (!/List$/.test(node.type.name)) return node.type.spec.tableRole === 'table';
-      return Array.from({ length: $target.depth }, (_, depth) => $target.node(depth + 1)).some(({ type }) => /[iI]tem$/.test(type.name));
+      let depth = $target.depth;
+      while (depth > 0 && !/[iI]tem$/.test($target.node(depth).type.name)) depth--;
+      return depth > 0 && !isCell($target, depth);
     };
     return [new Plugin({
       props: {
@@ -432,6 +481,19 @@ const PasteParser = Extension.create<PasteOptions>({
   },
 });
 
+/** Puts a block into the cell of a list table at `from`. ProseMirror would put it before the cell, as another one. */
+function insertInCell(view: EditorView, slice: Slice, from: number, to: number, event: 'paste' | 'drop'): boolean {
+  const { tr } = view.state;
+  const $from = tr.doc.resolve(from);
+  if (slice.openStart || slice.openEnd || slice.content.childCount !== 1) return false;
+  if (!$from.sameParent(tr.doc.resolve(to)) || !$from.parent.isTextblock || !isCell($from, $from.depth - 1)) return false;
+  if ($from.parent.content.size && $from.parentOffset === $from.parent.content.size) return false;
+  tr.setSelection(TextSelection.create(tr.doc, from, to)).replaceSelection(slice);
+  if (event === 'drop') view.focus();
+  view.dispatch(tr.setMeta(event === 'paste' ? 'paste' : 'uiEvent', event === 'paste' ? true : event).scrollIntoView());
+  return true;
+}
+
 /** Puts pasted tasks beside the task with the caret, between its halves, or in place of an empty one. */
 function pasteTasks(view: EditorView, slice: Slice): boolean {
   const { selection, tr } = view.state;
@@ -442,8 +504,7 @@ function pasteTasks(view: EditorView, slice: Slice): boolean {
   const depth = $from.depth - 1;
   // The importer's tasks are open by one level. A closed list was copied whole, and one open further is text out of a task.
   if (slice.openStart !== 1 || slice.content.childCount !== 1 || list?.type.name !== 'taskList' || depth < 1 || $from.node(depth).type.name !== 'taskItem') return false;
-  // The items of a table row are its cells.
-  if (depth > 4 && isListTable($from.node(depth - 4).attrs.carve)) return false;
+  if (isCell($from, depth)) return false;
   const item = $from.node(depth);
   const blank = item.childCount === 1 && !item.content.firstChild?.content.size;
   const start = !$from.parentOffset && !$from.index(depth);
@@ -494,9 +555,14 @@ export const PasteImport = Extension.create<PasteOptions, PasteState>({
           // HTML without any content, such as an icon, can come with a text for it.
           const text = unread ? event.clipboardData?.getData('text/plain') : '';
           if (text?.trim()) return view.pasteText(text, event);
-          return handled || pasteTasks(view, slice);
+          const { from, to } = view.state.selection;
+          return handled || pasteTasks(view, slice) || insertInCell(view, slice, from, to, 'paste');
         },
-        handleDrop: (_view, _event, slice) => handle(slice),
+        handleDrop(view, event, slice, moved) {
+          if (handle(slice)) return true;
+          const at = moved ? null : view.posAtCoords({ left: event.clientX, top: event.clientY });
+          return at !== null && insertInCell(view, slice, at.pos, at.pos, 'drop');
+        },
       },
     })];
   },
