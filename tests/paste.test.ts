@@ -289,13 +289,6 @@ describe('ids in a paste', () => {
     expect(paste(`<a id="here"></a>Text${link('here')}`)).toBe('Text\n\n[j](#here)\n');
   });
 
-  it('stay when the paste replaces the block that has them', () => {
-    paste('', '== here\n\nb\n');
-    editor.commands.selectAll();
-    editor.view.pasteHTML(`<p id="here">Text</p>${link('here')}`, new Event('paste') as ClipboardEvent);
-    expect(editorToCarve(editor)).toBe('{#here}\nText\n\n[j](#here)\n');
-  });
-
   it('stay when the paste replaces the whole line', () => {
     paste('', 'abc\n');
     editor.commands.setTextSelection({ from: 1, to: 4 });

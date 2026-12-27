@@ -430,8 +430,8 @@ const escapeText = (text: string): string => text.replace(/[&<>]/g, character =>
 interface PasteState { parsed: boolean; rejected: boolean }
 interface PasteOptions {
   onPaste: (losses: PasteLoss[]) => void;
-  /** A document as HTML, for the ids it has. */
-  html: (doc: ProseMirrorNode) => string;
+  /** The document as HTML, for the ids it has. */
+  html: () => string;
 }
 
 const stateOf = (editor: Editor): PasteState => (editor.storage as unknown as { pasteImport: PasteState }).pasteImport;
@@ -459,7 +459,7 @@ const PasteParser = Extension.create<PasteOptions>({
           return fallback.parseSlice(dom, options);
         }
         target = options?.context ?? caret();
-        const slice = pastedSlice(dom, schema, onPaste, () => html(remaining(target as ResolvedPos)));
+        const slice = pastedSlice(dom, schema, onPaste, html);
         state.rejected = slice === Slice.empty;
         return slice ?? fallback.parseSlice(dom, options);
       },
@@ -467,11 +467,6 @@ const PasteParser = Extension.create<PasteOptions>({
     const replacesLines = ($target: ResolvedPos): boolean => {
       const { empty, $from, $to } = this.editor.state.selection;
       return !empty && $target.pos === $from.pos && !$from.parentOffset && $to.parentOffset === $to.parent.content.size;
-    };
-    /** The document without what the paste replaces. */
-    const remaining = ($target: ResolvedPos): ProseMirrorNode => {
-      const { doc, selection, tr } = this.editor.state;
-      return selection.empty || $target.pos !== selection.from ? doc : tr.deleteSelection().doc;
     };
     const caret = (): ResolvedPos => this.editor.state.selection.$from;
     // ProseMirror opens the first and the last block of a paste, to join them with the text around it. That is right

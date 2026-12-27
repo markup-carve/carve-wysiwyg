@@ -196,11 +196,11 @@ function revealSelectedMetadata(view: EditorView): void {
 
 export function createCarveEditor(opts: CarveEditorOptions): Editor {
   const sourceHistory = new WeakSet<Transaction>();
-  const editor = new Editor({
+  const editor: Editor = new Editor({
     element: opts.element,
     extensions: [...EDITOR_EXTENSIONS, PasteImport.configure({
       onPaste: losses => opts.onPaste?.(losses),
-      html: doc => carve.render(jsonToCarve(doc.toJSON())),
+      html: () => carve.render(editorToCarve(editor)),
     })],
     editorProps: {
       handleKeyDown(view, event) {
