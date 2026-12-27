@@ -178,7 +178,7 @@ function refreshOutputs(carve: string, losses: readonly SaveLoss[] = []): void {
     item.textContent = 'No lint findings.';
     lintEl.append(item);
   } else {
-    const positions = lintPositions(carve);
+    const positions = lintPositions(findings.length ? carve : '');
     findings.forEach(finding => {
       const item = document.createElement('li');
       if (isLintHint(finding)) item.className = 'lint-hint';

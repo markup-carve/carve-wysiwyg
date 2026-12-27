@@ -320,16 +320,20 @@ function middleOf(a: string[], b: string[], [aFrom, aTo, bFrom, bTo]: Box, forwa
   const n = aTo - aFrom;
   const m = bTo - bFrom;
   const delta = n - m;
-  const zero = Math.ceil((n + m) / 2) + 1;
+  const zero = m + 1;
   forward[zero + 1] = backward[zero + 1] = 0;
+  // Nothing comes from the diagonals beside the box.
+  forward[zero - m - 1] = backward[zero - m - 1] = forward[zero + n + 1] = backward[zero + n + 1] = -1;
   for (let d = 0; ; d += 1) {
-    for (let k = -d; k <= d; k += 2) {
+    const low = d <= m ? -d : (d - m) % 2 - m;
+    const high = d <= n ? d : n - (d - n) % 2;
+    for (let k = low; k <= high; k += 2) {
       let x = k === -d || (k !== d && forward[zero + k - 1] < forward[zero + k + 1]) ? forward[zero + k + 1] : forward[zero + k - 1] + 1;
       while (x < n && x - k < m && a[aFrom + x] === b[bFrom + x - k]) x += 1;
       forward[zero + k] = x;
       if (delta % 2 !== 0 && Math.abs(delta - k) < d && x + backward[zero + delta - k] >= n) return [aFrom + x, bFrom + x - k];
     }
-    for (let k = -d; k <= d; k += 2) {
+    for (let k = low; k <= high; k += 2) {
       let x = k === -d || (k !== d && backward[zero + k - 1] < backward[zero + k + 1]) ? backward[zero + k + 1] : backward[zero + k - 1] + 1;
       while (x < n && x - k < m && a[aTo - 1 - x] === b[bTo - 1 - x + k]) x += 1;
       backward[zero + k] = x;

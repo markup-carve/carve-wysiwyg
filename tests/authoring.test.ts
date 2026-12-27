@@ -126,6 +126,13 @@ describe('authoring support utilities', () => {
     expect(lineDiff(before, after)).toBe(expected);
   });
 
+  it('needs little time for a short text that grew long', () => {
+    const added = Array.from({ length: 20_000 }, (_, index) => `Line ${index}\n`).join('\n');
+    const start = performance.now();
+    expect(lineDiff('A\n\nB\n', `${added}\nA\n\nB\n\nC\n`).split('\n').every(row => row.startsWith('+ '))).toBe(true);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   it('needs little memory for edits in a long document', () => {
     const lines = Array.from({ length: 20_000 }, (_, index) => `Line ${index}`);
     expect(lineDiff(lines.join('\n'), ['New', ...lines, 'End'].join('\n'))).toBe('+ New\n+ End');
