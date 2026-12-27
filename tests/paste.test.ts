@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Editor } from '@tiptap/core';
 import { Slice } from '@tiptap/pm/model';
+import { carveToHtmlRaw } from '../src/carve-import';
 import { carveToEditorDocument, createCarveEditor, editorToCarve, setCarveDocument } from '../src/editor';
 
 let editor: Editor;
@@ -193,5 +194,136 @@ describe('content that is easily lost', () => {
     slice = Slice.maxOpen(slice.content);
     editor.view.someProp('transformPasted', transform => { slice = transform(slice, editor.view, false); });
     expect([slice.openStart, slice.openEnd]).toEqual([0, 0]);
+  });
+});
+
+describe('a paste into the cell of a list table', () => {
+  const TABLE = '::: list-table\n- - leftRight\n  - X\n- - Z\n  - Y\n:::\n';
+  const cells = (source: string) => (carveToHtmlRaw(source).match(/<t[dh][ >]/g) ?? []).length;
+  const drop = (html: string, at: number) => {
+    editor.view.posAtCoords = () => ({ pos: at, inside: -1, affinity: 1 });
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData('text/html', html);
+    const event = new Event('drop', { bubbles: true, cancelable: true });
+    editor.view.dom.dispatchEvent(Object.assign(event, { dataTransfer, clientX: 0, clientY: 0 }));
+    return editorToCarve(editor);
+  };
+
+  it.each([
+    ['a list', '<ul><li>one</li><li>two</li></ul>', '- - left\n    - one\n    - two\n\n    Right\n  - X\n'],
+    ['an ordered list', '<ol><li>one</li><li>two</li></ol>', '- - left\n    . one\n    . two\n\n    Right\n  - X\n'],
+    ['a list and a text', '<ul><li>one</li></ul><p>p</p>', '- - left\n    - one\n\n    pRight\n  - X\n'],
+  ])('%s stays in the cell', (_, html, expected) => {
+    const source = paste(html, TABLE, 'left');
+    expect(source).toContain(expected);
+    expect(cells(source)).toBe(4);
+  });
+
+  it.each([
+    ['a list', '<ul><li>one</li><li>two</li></ul>', '- - - one\n    - two\n\n    leftRight\n  - X\n'],
+    ['a table', '<table><tr><td>a</td><td>b</td></tr></table>', '- - | a | b |\n\n    leftRight\n  - X\n'],
+    ['code', '<pre>x</pre>', '- - ```\n    x\n    ```\n\n    leftRight\n  - X\n'],
+  ])('%s in front of the text stays in the cell', (_, html, expected) => {
+    paste('', TABLE);
+    let at = -1;
+    editor.state.doc.descendants((node, pos) => { if (node.text === 'leftRight') at = pos; });
+    editor.commands.setTextSelection(at);
+    editor.view.pasteHTML(html, new Event('paste') as ClipboardEvent);
+    expect(editorToCarve(editor)).toContain(expected);
+    editor.commands.undo();
+    expect(editorToCarve(editor)).toBe(TABLE);
+    expect(drop(html, at)).toContain(expected);
+  });
+
+  it.each([
+    ['a list and a text', '<ul><li>a</li><li>b</li></ul><p>Text</p>', '- - left\n    - a\n    - b\n\n    TextRight\n  - X\n'],
+    ['a text and a list', '<p>Text</p><ul><li>a</li><li>b</li></ul>', '- - leftText\n    - a\n    - b\n\n    Right\n  - X\n'],
+  ])('%s stand where they are dropped', (_, html, expected) => {
+    paste('', TABLE);
+    let at = -1;
+    editor.state.doc.descendants((node, pos) => { if (node.text === 'leftRight') at = pos + 4; });
+    expect(drop(html, at)).toContain(expected);
+  });
+
+  it('a list fills an empty cell', () => {
+    const source = paste('<ul><li>one</li><li>two</li></ul>', '::: list-table\n- - %%\n  - X\n:::\n');
+    expect(source).toContain('- - - one\n    - two\n  - X\n');
+  });
+
+  it('a list joins the list in a cell', () => {
+    expect(paste('<ul><li>b</li><li>c</li></ul>', '::: list-table\n- - x\n    - a\n  - X\n:::\n', 'a')).toContain('- - x\n    - ab\n    - c\n  - X\n');
+  });
+});
+
+describe('ids in a paste', () => {
+  const link = (id: string) => `<p><a href="#${id}">j</a></p>`;
+
+  it.each([
+    ['a heading', `<h2 id="here">Text</h2>${link('here')}`, '{#here}\n== Text\n\n[j](#here)\n'],
+    ['a first paragraph', `<p id="here">Text</p>${link('here')}`, '{#here}\nText\n\n[j](#here)\n'],
+    ['a last paragraph', `${link('here')}<p id="here">Text</p>`, '[j](#here)\n\n{#here}\nText\n'],
+    ['a block of text', `<div id="here">Text</div>${link('here')}`, '{#here}\nText\n\n[j](#here)\n'],
+    ['a section', `<section id="here"><h2>T</h2><p>a</p></section>${link('here')}`, '{#here}\n== T\n\na\n\n[j](#here)\n'],
+    ['a list item with a paragraph', `<ul><li role="checkbox"><p id="here">a</p></li></ul>${link('here')}`, '-{#here} [ ] a\n\n[j](#here)\n'],
+    ['an empty anchor in a heading', `<h2><a id="here"></a>T</h2>${link('here')}`, '{#here}\n== T\n\n[j](#here)\n'],
+    ['the first of two elements', `<h2 id="here">A</h2><h2 id="here">B</h2>${link('here')}`, '{#here}\n== A\n\n== B\n\n[j](#here)\n'],
+    ['an encoded target', '<h2 id="café">A</h2><p><a href="#caf%C3%A9">j</a></p>', '{id="café"}\n== A\n\n[j](#caf%C3%A9)\n'],
+  ])('%s that a link leads to keeps its id', (_, html, expected) => {
+    expect(paste(html)).toBe(expected);
+    expect(losses).toEqual([]);
+  });
+
+  it('are left out where no link leads to them', () => {
+    expect(paste('<h2 id="use">Use<a href="#use"><svg></svg></a></h2><p id="x">a</p><table><tr><td id="c">b</td></tr></table>')).toBe('== Use\n\na\n\n| b |\n');
+  });
+
+  it('are left out where the document has them, so its links stay', () => {
+    expect(paste(`${link('here')}<h2 id="here">Title</h2>`, '== here\n\n[old](#here)\n\nEnd\n', 'End')).toBe('== here\n\n[old](#here)\n\nEnd[j](#here)\n\n== Title\n');
+  });
+
+  it('go from an anchor of its own to the block behind it', () => {
+    expect(paste(`<a id="here"></a><h2>Title</h2>${link('here')}`)).toBe('{#here}\n== Title\n\n[j](#here)\n');
+  });
+
+  it('do not go to a block behind other text', () => {
+    expect(paste(`<a id="here"></a>Text${link('here')}`)).toBe('Text\n\n[j](#here)\n');
+  });
+
+  it('stay when the paste replaces the whole line', () => {
+    paste('', 'abc\n');
+    editor.commands.setTextSelection({ from: 1, to: 4 });
+    editor.view.pasteHTML(`<p id="here">Text</p>${link('here')}`, new Event('paste') as ClipboardEvent);
+    expect(editorToCarve(editor)).toBe('{#here}\nText\n\n[j](#here)\n');
+  });
+
+  it('do not keep a paragraph from joining a text', () => {
+    expect(paste(`<p id="here">x</p>${link('here')}`, 'StartEnd\n', 'Start')).toMatch(/^Startx\n/);
+  });
+});
+
+describe('the alignment of pasted cells', () => {
+  it.each([
+    ['left', '<tr><th style="text-align:right">H</th></tr><tr><td style="text-align:left">L</td></tr>', '|={>} H |\n|{<} L |\n'],
+    ['vertical', '<tr><td style="vertical-align:bottom">B</td></tr>', '{valigns=bottom}\n| B |\n'],
+    ['both, from attributes', '<tr><td align="right" valign="top">B</td></tr>', '{aligns=right valigns=top}\n| B |\n'],
+  ])('%s', (_, rows, expected) => {
+    expect(paste(`<table>${rows}</table>`)).toBe(expected);
+    expect(losses).toEqual([]);
+  });
+});
+
+it('the vertical alignment that an office program writes into every cell is left out', () => {
+  expect(paste('<table style="mso-yfti-tbllook:1184"><tr><td valign="top"><p align="right">1</p></td></tr></table>')).toBe('{aligns=right}\n| 1 |\n');
+  expect(paste('<b style="font-weight:normal" id="docs-internal-guid-1"><table><tr><td style="vertical-align:top"><p>a</p></td></tr></table></b>')).toBe('| a |\n');
+});
+
+describe('buttons beside code', () => {
+  it.each([
+    ['a button of the page', '<p>One</p><button>Download</button><pre>x</pre>', 'One\n\nDownload\n\n```\nx\n```\n'],
+    ['a button named like a control', '<button>Copyright</button><pre>x</pre>', 'Copyright\n\n```\nx\n```\n'],
+    ['a control known by its class', '<button class="btn-clipboard">Kopieren</button><pre>x</pre>', '```\nx\n```\n'],
+    ['a button in a row with a control', '<pre>x</pre><button>Run</button><button title="Copy">C</button>', '```\nx\n```\n'],
+  ])('%s', (_, html, expected) => {
+    expect(paste(html)).toBe(expected);
   });
 });

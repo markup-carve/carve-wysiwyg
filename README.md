@@ -54,7 +54,8 @@ table. Anything in the editor that Carve source cannot hold is listed under
 **Validation** as "Not saved as shown".
 Text pasted from Word, Google Docs, LibreOffice or a web page goes through the
 engine's HTML importer, so lists, checkboxes, captions, cell alignment and image
-sizes are kept. Colors, fonts, classes and page layout are left out. Content that
+sizes are kept. Colors, fonts, classes and page layout are left out, and so are ids
+that no link in the pasted text leads to. Content that
 Carve has no form for, such as a video, is listed as "Not pasted as shown".
 Single fenced code blocks are available directly from the **Code block** toolbar
 button with language and source fields; related multi-language examples remain
