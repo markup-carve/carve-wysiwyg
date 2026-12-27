@@ -115,4 +115,19 @@ describe('authoring support utilities', () => {
     expect(lineDiff('same', 'same')).toBe('No source normalization.');
     expect(lineDiff('old\nkeep', 'new\nkeep')).toBe('- old\n+ new');
   });
+
+  it.each([
+    ['a\nb\nc', 'a\nx\nc', '- b\n+ x'],
+    ['a\nb\nc\nd', 'b\nc\ne\nd', '- a\n+ e'],
+    ['a\nb\na\nb', 'b\na\nb\na', '- a\n+ a'],
+    ['', 'a\n', '+ a'],
+    ['a\na\na', 'a', '- a\n- a'],
+  ])('shows the shortest diff of %j and %j', (before, after, expected) => {
+    expect(lineDiff(before, after)).toBe(expected);
+  });
+
+  it('needs little memory for edits in a long document', () => {
+    const lines = Array.from({ length: 20_000 }, (_, index) => `Line ${index}`);
+    expect(lineDiff(lines.join('\n'), ['New', ...lines, 'End'].join('\n'))).toBe('+ New\n+ End');
+  });
 });

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { lint } from '@markup-carve/carve';
 import { AUTHORING_RECIPES } from '../src/authoring';
 import { SAMPLE } from '../src/sample';
-import { isLintHint, lintFindingLabel } from '../src/lint-findings';
+import { isLintHint, lintPositions } from '../src/lint-findings';
 
 // A 0.2 lint finding names its rule in `code` (C2-W-103).
 // deprecated-cell-alignment is an upgrade-only rule, so the check runs lint's upgrade set.
@@ -25,7 +25,7 @@ describe('lint panel labels', () => {
     const hint = lint(source).find(finding => finding.code === 'unattached-inline-attribute');
     expect(hint).toBeDefined();
     expect(isLintHint(hint!)).toBe(true);
-    expect(lintFindingLabel(hint!, source)).toMatch(/^Line 3 · Hint · unattached-inline-attribute: /);
+    expect(lintPositions(source).label(hint!)).toMatch(/^Line 3 · Hint · unattached-inline-attribute: /);
   });
 
   it('leaves a warning unmarked', () => {
@@ -33,6 +33,6 @@ describe('lint panel labels', () => {
     const warning = lint(source).find(finding => finding.code === 'broken-fragment-link');
     expect(warning).toBeDefined();
     expect(isLintHint(warning!)).toBe(false);
-    expect(lintFindingLabel(warning!, source)).toMatch(/^Line 1 · broken-fragment-link: /);
+    expect(lintPositions(source).label(warning!)).toMatch(/^Line 1 · broken-fragment-link: /);
   });
 });
