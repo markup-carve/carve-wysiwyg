@@ -267,7 +267,7 @@ function readTables(root: HTMLElement, suite: boolean): void {
 }
 
 /** Pages are full of ids. Only the one that a link in the paste leads to says something. */
-function dropIds(root: HTMLElement): void {
+function dropIds(root: HTMLElement, html: () => string): void {
   // The icon that a heading has as a link to itself is no text.
   const links = all(root, 'a[href^="#"]').filter(link => link.textContent?.trim() || link.querySelector(MEDIA));
   const targets = new Set(links.map(link => {
@@ -278,12 +278,14 @@ function dropIds(root: HTMLElement): void {
       return target;
     }
   }));
+  // An id the document has already stays with it, or the links there would lead into the paste.
+  if (targets.size) all(new DOMParser().parseFromString(html(), 'text/html'), '[id]').forEach(({ id }) => targets.delete(id));
   // A link leads to the first element with its id. A wrapper in a cell keeps its id in any case.
   for (const element of all(root, '[id]')) if (!targets.delete(element.id) && !element.matches('td div, th div')) element.removeAttribute('id');
 }
 
 /** Reduce the HTML of another program to what it says, in the elements that the importer reads. Returns what that changes. */
-export function cleanPaste(root: HTMLElement): PasteLoss[] {
+export function cleanPaste(root: HTMLElement, html: () => string = () => ''): PasteLoss[] {
   const losses: PasteLoss[] = [];
   const office = /\bmso-|urn:schemas-microsoft-com|content="LibreOffice/i.test(root.innerHTML);
   const suite = office || /\bid="docs-internal-guid|<google-sheets-html-origin/i.test(root.innerHTML);
@@ -292,7 +294,7 @@ export function cleanPaste(root: HTMLElement): PasteLoss[] {
   while (comments.nextNode()) found.push(comments.currentNode);
   found.forEach(node => node.parentNode?.removeChild(node));
   all(root, 'style, script, meta, link, title, base, noscript, template, br.Apple-interchange-newline, a[href^="#"] svg, svg[aria-hidden="true"]').forEach(element => element.remove());
-  dropIds(root);
+  dropIds(root, html);
   const controls = all(root, 'button').filter(servesCode);
   controls.forEach(button => button.remove());
   all(root, 'button').forEach(unwrap);
@@ -367,7 +369,8 @@ export function cleanPaste(root: HTMLElement): PasteLoss[] {
   for (const paragraph of all(root, 'p')) if (!paragraph.textContent?.trim() && !paragraph.querySelector(`${MEDIA}, input`)) paragraph.remove();
   for (const link of all(root, 'a')) {
     if (link.textContent?.trim() || link.querySelector(MEDIA)) continue;
-    if (link.id && link.parentElement && !link.parentElement.id) link.parentElement.id = link.id;
+    const heir = link.parentElement === root ? link.nextElementSibling : link.parentElement;
+    if (link.id && heir && !heir.id) heir.id = link.id;
     link.remove();
   }
   const texts = root.ownerDocument.createTreeWalker(root, 4);
@@ -396,12 +399,12 @@ export function importPaste(root: HTMLElement): { source: string; losses: PasteL
 }
 
 /** The pasted document as a slice, or null when there is nothing in it for the importer. */
-function pastedSlice(dom: Node, schema: Schema, report: (losses: PasteLoss[]) => void): Slice | null {
+function pastedSlice(dom: Node, schema: Schema, report: (losses: PasteLoss[]) => void, html: () => string): Slice | null {
   const root = (dom.ownerDocument as Document).implementation.createHTMLDocument('').createElement('div');
   // Rows and cells copied without their table come in one that ProseMirror made.
   const table = dom.nodeType === 1 ? (dom as Element).closest('table') : null;
   root.innerHTML = table?.outerHTML ?? Array.from(dom.childNodes).map(node => (node as Element).outerHTML ?? (node.nodeType === 3 ? escapeText((node as Text).data) : '')).join('');
-  const opened = cleanPaste(root);
+  const opened = cleanPaste(root, html);
   const { source, losses } = importPaste(root);
   losses.unshift(...new Set(opened));
   report(losses);
@@ -421,7 +424,11 @@ const escapeText = (text: string): string => text.replace(/[&<>]/g, character =>
 
 /** What the parser did with the current paste, for the handler that decides about it. */
 interface PasteState { parsed: boolean; rejected: boolean }
-interface PasteOptions { onPaste: (losses: PasteLoss[]) => void }
+interface PasteOptions {
+  onPaste: (losses: PasteLoss[]) => void;
+  /** The document as HTML, for the ids it has. */
+  html: () => string;
+}
 
 const stateOf = (editor: Editor): PasteState => (editor.storage as unknown as { pasteImport: PasteState }).pasteImport;
 
@@ -434,7 +441,7 @@ const PasteParser = Extension.create<PasteOptions>({
   priority: 1,
   addProseMirrorPlugins() {
     const { schema } = this.editor;
-    const { onPaste } = this.options;
+    const { onPaste, html } = this.options;
     const state = stateOf(this.editor);
     const fallback = SchemaParser.fromSchema(schema);
     let target: ResolvedPos | null = null;
@@ -448,17 +455,21 @@ const PasteParser = Extension.create<PasteOptions>({
           return fallback.parseSlice(dom, options);
         }
         target = options?.context ?? caret();
-        const slice = pastedSlice(dom, schema, onPaste);
+        const slice = pastedSlice(dom, schema, onPaste, html);
         state.rejected = slice === Slice.empty;
         return slice ?? fallback.parseSlice(dom, options);
       },
+    };
+    const replacesLines = ($target: ResolvedPos): boolean => {
+      const { empty, $from, $to } = this.editor.state.selection;
+      return !empty && $target.pos === $from.pos && !$from.parentOffset && $to.parentOffset === $to.parent.content.size;
     };
     const caret = (): ResolvedPos => this.editor.state.selection.$from;
     // ProseMirror opens the first and the last block of a paste, to join them with the text around it. That is right
     // for a paragraph. A list would lose its first item to that text, and a list table would stop being one.
     const joins = (node: ProseMirrorNode | null, $target: ResolvedPos): boolean => {
-      // Joined with an empty line, a paragraph would lose its id.
-      if (!node || node.isTextblock && !node.type.spec.code) return !node?.attrs.carve?.attrs?.id || $target.parent.content.size > 0;
+      // Joined with an empty line, or one that the paste replaces, a paragraph would lose its id.
+      if (!node || node.isTextblock && !node.type.spec.code) return !node?.attrs.carve?.attrs?.id || $target.parent.content.size > 0 && !replacesLines($target);
       if (!/List$/.test(node.type.name)) return node.type.spec.tableRole === 'table';
       let depth = $target.depth;
       while (depth > 0 && !/[iI]tem$/.test($target.node(depth).type.name)) depth--;
@@ -485,9 +496,10 @@ const PasteParser = Extension.create<PasteOptions>({
 function insertInCell(view: EditorView, slice: Slice, from: number, to: number, event: 'paste' | 'drop'): boolean {
   const { tr } = view.state;
   const $from = tr.doc.resolve(from);
-  if (slice.openStart || slice.openEnd || slice.content.childCount !== 1) return false;
+  // ProseMirror places several blocks right in a paste, and one open paragraph in both.
+  if (event === 'paste' ? slice.openStart || slice.openEnd || slice.content.childCount !== 1 : slice.openStart && slice.content.childCount === 1) return false;
   if (!$from.sameParent(tr.doc.resolve(to)) || !$from.parent.isTextblock || !isCell($from, $from.depth - 1)) return false;
-  if ($from.parent.content.size && $from.parentOffset === $from.parent.content.size) return false;
+  if (!slice.openStart && $from.parent.content.size && $from.parentOffset === $from.parent.content.size) return false;
   tr.setSelection(TextSelection.create(tr.doc, from, to)).replaceSelection(slice);
   if (event === 'drop') view.focus();
   view.dispatch(tr.setMeta(event === 'paste' ? 'paste' : 'uiEvent', event === 'paste' ? true : event).scrollIntoView());
@@ -532,7 +544,7 @@ export const PasteImport = Extension.create<PasteOptions, PasteState>({
   name: 'pasteImport',
   // Ahead of every other handler, which would replace the selection with nothing.
   priority: 1000,
-  addOptions: () => ({ onPaste: () => {} }),
+  addOptions: () => ({ onPaste: () => {}, html: () => '' }),
   addStorage: (): PasteState => ({ parsed: false, rejected: false }),
   addExtensions() {
     return [PasteParser.configure(this.options)];

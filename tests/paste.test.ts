@@ -235,6 +235,16 @@ describe('a paste into the cell of a list table', () => {
     expect(drop(html, at)).toContain(expected);
   });
 
+  it.each([
+    ['a list and a text', '<ul><li>a</li><li>b</li></ul><p>Text</p>', '- - left\n    - a\n    - b\n\n    TextRight\n  - X\n'],
+    ['a text and a list', '<p>Text</p><ul><li>a</li><li>b</li></ul>', '- - leftText\n    - a\n    - b\n\n    Right\n  - X\n'],
+  ])('%s stand where they are dropped', (_, html, expected) => {
+    paste('', TABLE);
+    let at = -1;
+    editor.state.doc.descendants((node, pos) => { if (node.text === 'leftRight') at = pos + 4; });
+    expect(drop(html, at)).toContain(expected);
+  });
+
   it('a list fills an empty cell', () => {
     const source = paste('<ul><li>one</li><li>two</li></ul>', '::: list-table\n- - %%\n  - X\n:::\n');
     expect(source).toContain('- - - one\n    - two\n  - X\n');
@@ -265,6 +275,21 @@ describe('ids in a paste', () => {
 
   it('are left out where no link leads to them', () => {
     expect(paste('<h2 id="use">Use<a href="#use"><svg></svg></a></h2><p id="x">a</p><table><tr><td id="c">b</td></tr></table>')).toBe('== Use\n\na\n\n| b |\n');
+  });
+
+  it('are left out where the document has them, so its links stay', () => {
+    expect(paste(`${link('here')}<h2 id="here">Title</h2>`, '== here\n\n[old](#here)\n\nEnd\n', 'End')).toBe('== here\n\n[old](#here)\n\nEnd[j](#here)\n\n== Title\n');
+  });
+
+  it('go from an anchor of its own to the block behind it', () => {
+    expect(paste(`<a id="here"></a><h2>Title</h2>${link('here')}`)).toBe('{#here}\n== Title\n\n[j](#here)\n');
+  });
+
+  it('stay when the paste replaces the whole line', () => {
+    paste('', 'abc\n');
+    editor.commands.setTextSelection({ from: 1, to: 4 });
+    editor.view.pasteHTML(`<p id="here">Text</p>${link('here')}`, new Event('paste') as ClipboardEvent);
+    expect(editorToCarve(editor)).toBe('{#here}\nText\n\n[j](#here)\n');
   });
 
   it('do not keep a paragraph from joining a text', () => {
