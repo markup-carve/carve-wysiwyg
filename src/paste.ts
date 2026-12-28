@@ -267,7 +267,7 @@ function readTables(root: HTMLElement, suite: boolean): void {
 }
 
 /** Pages are full of ids. Only the one that a link in the paste leads to says something. */
-function dropIds(root: HTMLElement, html: () => string): void {
+function dropIds(root: HTMLElement, html: () => string[]): void {
   // The icon that a heading has as a link to itself is no text.
   const links = all(root, 'a[href^="#"]').filter(link => link.textContent?.trim() || link.querySelector(MEDIA));
   const targets = new Set(links.map(link => {
@@ -279,13 +279,15 @@ function dropIds(root: HTMLElement, html: () => string): void {
     }
   }));
   // An id the document has already stays with it, or the links there would lead into the paste.
-  if (targets.size) all(new DOMParser().parseFromString(html(), 'text/html'), '[id]').forEach(({ id }) => targets.delete(id));
+  // Before and after the paste replaced the selection: an id that is only there after comes from the pasted text.
+  const [had, ...has] = targets.size ? html().map(text => new Set(all(new DOMParser().parseFromString(text, 'text/html'), '[id]').map(({ id }) => id))) : [];
+  had?.forEach(id => { if (has.every(ids => ids.has(id))) targets.delete(id); });
   // A link leads to the first element with its id. A wrapper in a cell keeps its id in any case.
   for (const element of all(root, '[id]')) if (!targets.delete(element.id) && !element.matches('td div, th div')) element.removeAttribute('id');
 }
 
 /** Reduce the HTML of another program to what it says, in the elements that the importer reads. Returns what that changes. */
-export function cleanPaste(root: HTMLElement, html: () => string = () => ''): PasteLoss[] {
+export function cleanPaste(root: HTMLElement, html: () => string[] = () => []): PasteLoss[] {
   const losses: PasteLoss[] = [];
   const office = /\bmso-|urn:schemas-microsoft-com|content="LibreOffice/i.test(root.innerHTML);
   const suite = office || /\bid="docs-internal-guid|<google-sheets-html-origin/i.test(root.innerHTML);
@@ -403,7 +405,7 @@ export function importPaste(root: HTMLElement): { source: string; losses: PasteL
 }
 
 /** The pasted document as a slice, or null when there is nothing in it for the importer. */
-function pastedSlice(dom: Node, schema: Schema, report: (losses: PasteLoss[]) => void, html: () => string): Slice | null {
+function pastedSlice(dom: Node, schema: Schema, report: (losses: PasteLoss[]) => void, html: () => string[]): Slice | null {
   const root = (dom.ownerDocument as Document).implementation.createHTMLDocument('').createElement('div');
   // Rows and cells copied without their table come in one that ProseMirror made.
   const table = dom.nodeType === 1 ? (dom as Element).closest('table') : null;
@@ -439,18 +441,6 @@ const stateOf = (editor: Editor): PasteState => (editor.storage as unknown as { 
 /** Whether the item at `depth` is a cell of a list table, whose rows are items too. */
 const isCell = ($pos: ResolvedPos, depth: number): boolean => depth > 4 && isListTable($pos.node(depth - 4).attrs.carve);
 
-/** Gives every heading an id of its own, so that it takes no generated one. */
-function nameHeadings(content: Fragment): Fragment {
-  let count = 0;
-  const visit = (fragment: Fragment): Fragment => Fragment.from(fragment.content.map(node => {
-    if (node.type.name !== 'heading') return node.copy(visit(node.content));
-    const { carve } = node.attrs;
-    const attrs = { ...node.attrs, carve: { ...carve, attrs: { ...carve?.attrs, id: `carve-pasted-heading-${++count}` } } };
-    return node.type.create(attrs, node.content, node.marks);
-  }));
-  return visit(content);
-}
-
 const PasteParser = Extension.create<PasteOptions>({
   name: 'pasteParser',
   // Behind the kit's own parser, which asks the next one and adapts its slice to a figure.
@@ -475,7 +465,7 @@ const PasteParser = Extension.create<PasteOptions>({
         const { doc, selection } = editor.state;
         const $target = target;
         const replaces = !state.dropping && !selection.empty && $target.pos === selection.from;
-        const slice = pastedSlice(dom, schema, onPaste, () => html(replaces ? docWithout(dom, $target) : doc));
+        const slice = pastedSlice(dom, schema, onPaste, () => replaces ? [html(doc), html(docWithout(dom, $target))] : [html(doc)]);
         state.rejected = slice === Slice.empty;
         return slice ?? fallback.parseSlice(dom, options);
       },
@@ -504,9 +494,8 @@ const PasteParser = Extension.create<PasteOptions>({
     const docWithout = (dom: Node, $target: ResolvedPos): ProseMirrorNode => {
       const copy = ((dom as Element).closest?.('table') ?? dom).cloneNode(true) as Element;
       all(copy, '[id]').forEach(element => element.removeAttribute('id'));
-      const slice = pastedSlice(copy, schema, () => {}, () => '') ?? Slice.empty;
-      const opened = openFor(Slice.maxOpen(slice.content), $target);
-      const tr = editor.state.tr.replaceSelection(new Slice(nameHeadings(opened.content), opened.openStart, opened.openEnd));
+      const slice = pastedSlice(copy, schema, () => {}, () => []) ?? Slice.empty;
+      const tr = editor.state.tr.replaceSelection(openFor(Slice.maxOpen(slice.content), $target));
       // Applied, so that the kit repairs what a cell cannot hold.
       return editor.state.apply(tr.setMeta('paste', true)).doc;
     };

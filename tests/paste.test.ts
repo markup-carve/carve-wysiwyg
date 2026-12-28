@@ -342,6 +342,11 @@ describe('ids in a paste', () => {
     expect(replace(`<blockquote><h2>here</h2></blockquote><p id="here">New</p>${link('here')}`, 'Old\n\nEnd\n', 'Old')).toContain('{#here}\nNew');
   });
 
+  it('stay when the pasted text makes a heading of the document generate the same one', () => {
+    const html = `<p>Page</p><p id="Page">New</p>${link('Page')}`;
+    expect(replace(html, '== Old\n\nEnd\n', 'Old')).toBe('== Page\n\n{#Page}\nNew\n\n[j](#Page)\n\nEnd\n');
+  });
+
   it('are left out of a drop, which replaces no selection', () => {
     paste('', '{#here}\n== Old\n\nEnd\n');
     editor.commands.setTextSelection({ from: 1, to: 4 });
