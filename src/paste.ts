@@ -439,6 +439,18 @@ const stateOf = (editor: Editor): PasteState => (editor.storage as unknown as { 
 /** Whether the item at `depth` is a cell of a list table, whose rows are items too. */
 const isCell = ($pos: ResolvedPos, depth: number): boolean => depth > 4 && isListTable($pos.node(depth - 4).attrs.carve);
 
+/** Gives every heading an id of its own, so that it takes no generated one. */
+function nameHeadings(content: Fragment): Fragment {
+  let count = 0;
+  const visit = (fragment: Fragment): Fragment => Fragment.from(fragment.content.map(node => {
+    if (node.type.name !== 'heading') return node.copy(visit(node.content));
+    const { carve } = node.attrs;
+    const attrs = { ...node.attrs, carve: { ...carve, attrs: { ...carve?.attrs, id: `carve-pasted-heading-${++count}` } } };
+    return node.type.create(attrs, node.content, node.marks);
+  }));
+  return visit(content);
+}
+
 const PasteParser = Extension.create<PasteOptions>({
   name: 'pasteParser',
   // Behind the kit's own parser, which asks the next one and adapts its slice to a figure.
@@ -493,7 +505,8 @@ const PasteParser = Extension.create<PasteOptions>({
       const copy = ((dom as Element).closest?.('table') ?? dom).cloneNode(true) as Element;
       all(copy, '[id]').forEach(element => element.removeAttribute('id'));
       const slice = pastedSlice(copy, schema, () => {}, () => '') ?? Slice.empty;
-      const tr = editor.state.tr.replaceSelection(openFor(Slice.maxOpen(slice.content), $target));
+      const opened = openFor(Slice.maxOpen(slice.content), $target);
+      const tr = editor.state.tr.replaceSelection(new Slice(nameHeadings(opened.content), opened.openStart, opened.openEnd));
       // Applied, so that the kit repairs what a cell cannot hold.
       return editor.state.apply(tr.setMeta('paste', true)).doc;
     };

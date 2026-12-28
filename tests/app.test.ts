@@ -57,7 +57,7 @@ it('the editor pane draws every task state', () => {
   const looks = boxes.map(look);
   expect(looks).toHaveLength(7);
   expect(new Set(looks).size).toBe(6);
-  // The engine reads a paused task as an open one.
+  // carve-css has no mark for a paused task.
   expect(looks[6]).toBe(looks[5]);
   boxes[0].click();
   expect(boxes[0].checked).toBe(true);
