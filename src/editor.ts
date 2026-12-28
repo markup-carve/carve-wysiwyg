@@ -200,7 +200,7 @@ export function createCarveEditor(opts: CarveEditorOptions): Editor {
     element: opts.element,
     extensions: [...EDITOR_EXTENSIONS, PasteImport.configure({
       onPaste: losses => opts.onPaste?.(losses),
-      html: () => carve.render(editorToCarve(editor)),
+      html: doc => carve.render(writeDocument(doc.toJSON())),
     })],
     editorProps: {
       handleKeyDown(view, event) {

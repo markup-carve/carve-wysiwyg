@@ -205,6 +205,27 @@ select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   border-color: var(--carve-task-check-fill, var(--carve-success));
   background: var(--carve-task-check-fill, var(--carve-success)) var(--carve-task-check-icon) center / 80% 80% no-repeat;
 }
+/* The marks of carve-css. A click on the box changes data-checked only, and that is what is saved then. */
+.editor-surface .ProseMirror ul[data-type="taskList"] > li[data-checked="false"][data-task-state="-"] > label input[type="checkbox"] {
+  background: var(--carve-surface) linear-gradient(var(--carve-ink-soft), var(--carve-ink-soft)) center / 60% 2px no-repeat;
+}
+.editor-surface .ProseMirror ul[data-type="taskList"] > li[data-checked="false"][data-task-state="/"] > label input[type="checkbox"] {
+  border-color: var(--carve-accent);
+  background: var(--carve-accent-soft) linear-gradient(135deg, transparent 38%, var(--carve-accent) 39% 61%, transparent 62%) center / 70% 70% no-repeat;
+}
+.editor-surface .ProseMirror ul[data-type="taskList"] > li[data-checked="false"][data-task-state="!"] > label input[type="checkbox"] {
+  border-color: var(--carve-danger);
+  background: linear-gradient(var(--carve-danger), var(--carve-danger)) center 30% / 2px 47% no-repeat,
+    radial-gradient(circle, var(--carve-danger) 65%, transparent 70%) center 78% / 4px 4px no-repeat var(--carve-danger-wash);
+}
+.editor-surface .ProseMirror ul[data-type="taskList"] > li[data-checked="false"][data-task-state=">"] > label input[type="checkbox"]:not(:focus-visible) {
+  outline: var(--carve-border-width) solid var(--carve-accent);
+  outline-offset: 2px;
+}
+.editor-surface .ProseMirror ul[data-type="taskList"] > li[data-checked="false"][data-task-state="?"] > label input[type="checkbox"]:not(:focus-visible) {
+  outline: var(--carve-border-width) dotted var(--carve-ink-soft);
+  outline-offset: 2px;
+}
 .editor-surface .ProseMirror ul[data-type="taskList"] > li[data-checked] > label input[type="checkbox"]:focus-visible {
   outline: 2px solid var(--carve-accent);
   outline-offset: 2px;
