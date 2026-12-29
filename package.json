@@ -14,8 +14,8 @@
   },
   "dependencies": {
     "@markup-carve/carve": "0.2.3",
-    "@markup-carve/carve-css": "0.2.1",
-    "@markup-carve/carve-grammars": "github:markup-carve/carve-grammars#e5c7e5804d5014c0da0e97400e87f3eb486a8edd",
+    "@markup-carve/carve-css": "0.2.2",
+    "@markup-carve/carve-grammars": "github:markup-carve/carve-grammars#1a4e065dcf730fce699d7de22989b1c41b27884b",
     "@tiptap/core": "^3.35.1",
     "@tiptap/extension-code-block": "^3.35.1",
     "@tiptap/extension-highlight": "^3.35.1",
