@@ -6,7 +6,7 @@ The editor now follows the current Carve grammar and engine for document import 
 
 ### Breaking
 
-- The editor runs on Carve 0.2, with the published carve-js 0.2.3, carve-grammars 0.2.9 and carve-css 0.2.1. Source loads into Tiptap through the carve-grammars 0.2 Tiptap kit and is written back through the engine's writer, so divs, admonitions, tabs, figures, captions, definition lists, line blocks, math, footnotes and comments keep their structure after an edit. A node the kit has no editable form for stays an atom and is written back unchanged (see `docs/round-trip.md`).
+- The editor runs on Carve 0.2, with the published carve-js 0.2.3, carve-grammars 0.2.9 and carve-css 0.2.2. Source loads into Tiptap through the carve-grammars 0.2 Tiptap kit and is written back through the engine's writer, so divs, admonitions, tabs, figures, captions, definition lists, line blocks, math, footnotes and comments keep their structure after an edit. A node the kit has no editable form for stays an atom and is written back unchanged (see `docs/round-trip.md`).
 - The starter document and the structure recipes use 0.2 spellings: braced underline, strike and highlight, `{-old-}{+new+}` for a substitution, `:::: tabs` around `::: tab "Title"`, and `:cite[key]` with a references block for a citation.
 
 ### Fixes
@@ -28,6 +28,7 @@ The editor now follows the current Carve grammar and engine for document import 
 - Graphviz, Vega-Lite and Chart.js fences render in the preview, loaded on demand like Mermaid. Graphviz output is sanitized, and Vega-Lite fetches no external data.
 - `::youtube[ID]` and `::vimeo[ID]` show a click-to-load player in the preview; nothing is requested from the provider before the click.
 - Tiptap moves to 3.35. The front matter split uses the engine's `stringOffsetOfByte` in place of a local copy.
+- Highlighted Carve source colors a heading right below an attribute line, closes a code block at an indented fence, and leaves an include written inside a text line plain (carve-grammars highlight.js grammar).
 - The lint panel labels Hint findings and shows them muted instead of in the error color (#82).
 - Table boundaries, headers, alignment, spans and continuation markers get separate colors in code blocks and the preview (#77).
 - The starter document shows every task state and a table marker example, with a light theme option (#79).
