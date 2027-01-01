@@ -6,6 +6,7 @@ import { Plugin } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import { carveToHtmlRaw } from '../src/carve-import';
 import { carveToEditorDocument, createCarveEditor, editorToCarve, setCarveDocument } from '../src/editor';
+import { cleanPaste } from '../src/paste';
 
 let editor: Editor;
 let losses: string[];
@@ -448,6 +449,14 @@ describe('a copy from a browser', () => {
   ])('counts the columns of a table with %s', (_, rows, one) => {
     expect(paste(`<table><colgroup><col style="width: 312.312px"></colgroup>${rows}</table>`).includes('widths=100')).toBe(one);
   });
+
+  it('counts no more columns than the importer takes', () => {
+    const root = document.createElement('div');
+    root.innerHTML = `<table><colgroup><col width="40%"></colgroup>${'<tr><td rowspan="0" colspan="1000">a</td></tr>'.repeat(2000)}</table>`;
+    const start = performance.now();
+    cleanPaste(root);
+    expect(performance.now() - start).toBeLessThan(3000);
+  }, 120_000);
 
   it('reads a limited number of spanned columns', () => {
     expect(paste(table('<col span="1000" style="width: 50%;">'.repeat(50))).match(/50/g)?.length).toBeLessThan(1100);

@@ -319,7 +319,10 @@ function readTables(root: HTMLElement, suite: boolean): void {
   for (const table of all(root, 'table')) readWidths(table, suite);
 }
 
-/** The number of columns that the cells of a table take up. */
+/** The importer writes the widths of at most 1000 columns. */
+const MAX_COLUMNS = 1000;
+
+/** The number of columns that the cells of a table take up, up to the limit. */
 function countColumns(table: HTMLElement): number {
   let count = 0;
   let part: Element | null = null;
@@ -333,8 +336,9 @@ function countColumns(table: HTMLElement): number {
     for (const cell of Array.from(row.children).filter(inner => inner.matches('td, th'))) {
       const [columns, rows] = ['colspan', 'rowspan'].map(name => Number.parseInt(cell.getAttribute(name) ?? '', 10));
       while (taken[at] > 0) at++;
-      // No rows are all that follow. HTML ends a cell at 1000 columns.
-      for (const end = at + Math.min(columns > 0 ? columns : 1, 1000); at < end; at++) taken[at] = rows === 0 ? Infinity : rows || 1;
+      // No rows are all that follow.
+      for (const end = Math.min(at + (columns > 0 ? columns : 1), MAX_COLUMNS); at < end; at++) taken[at] = rows === 0 ? Infinity : rows || 1;
+      if (at >= MAX_COLUMNS) return MAX_COLUMNS;
     }
     count = Math.max(count, taken.length);
     taken = taken.map(rows => rows - 1);
@@ -349,8 +353,7 @@ function countColumns(table: HTMLElement): number {
 function readWidths(table: HTMLElement, suite: boolean): void {
   const groups = all(table, 'colgroup').filter(group => group.closest('table') === table);
   if (!groups.length) return;
-  // The importer writes at most 1000.
-  const count = Math.min(countColumns(table), 1000);
+  const count = countColumns(table);
   const widths: string[] = [];
   // A group without columns stands for as many as it spans.
   for (const column of groups.flatMap(group => (group.children.length ? Array.from(group.children) : [group]))) {
