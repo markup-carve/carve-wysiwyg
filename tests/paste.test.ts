@@ -549,13 +549,16 @@ describe('a copy from a browser', () => {
     expect(editorToCarve(editor)).toBe(expected);
   });
 
-  it('gives a footnote a label of its own when a selection that ends in a table stays', () => {
+  it.each([
+    ['gives a footnote a label of its own when a selection that ends in a table stays', inCell, 'x[^1]\n\n[^1]: Own.\n\n| A[^1-2]. | y |\n\n[^1-2]: Note.\n'],
+    ['keeps the label of a footnote that replaces a selection that ends in a table', note(`${PAGE}#fn1`), 'A[^1].\n\n| c |\n\n[^1]: Note.\n'],
+  ])('%s', (_, html, expected) => {
     paste('', 'x[^1]\n\n[^1]: Own.\n\n| B | c |\n');
     let end = -1;
     editor.state.doc.descendants((node, pos) => { if (node.text === 'B') end = pos + 1; });
     editor.commands.setTextSelection({ from: 1, to: end });
-    editor.view.pasteHTML(inCell, new Event('paste') as ClipboardEvent);
-    expect(editorToCarve(editor)).toBe('x[^1]\n\n[^1]: Own.\n\n| A[^1-2]. | y |\n\n[^1-2]: Note.\n');
+    editor.view.pasteHTML(html, new Event('paste') as ClipboardEvent);
+    expect(editorToCarve(editor)).toBe(expected);
   });
 
   it('keeps only the notes whose reference stays when some of the cells do not fit', () => {

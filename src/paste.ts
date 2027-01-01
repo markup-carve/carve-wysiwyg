@@ -9,6 +9,7 @@ import { type Editor, Extension, type JSONContent } from '@tiptap/core';
 import { DOMParser as SchemaParser, Fragment, type Node as ProseMirrorNode, type ParseOptions, type ResolvedPos, type Schema, Slice } from '@tiptap/pm/model';
 import { closeHistory } from '@tiptap/pm/history';
 import { Plugin, Selection, TextSelection } from '@tiptap/pm/state';
+import { isInTable } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
 import * as carve from '@markup-carve/carve';
 import { carveToProseMirror } from '@markup-carve/carve-grammars/tiptap';
@@ -713,15 +714,23 @@ const PasteParser = Extension.create<PasteOptions>({
         const { doc, selection } = editor.state;
         const $target = target;
         const replaces = !state.dropping && !selection.empty && $target.pos === selection.from;
-        const slice = pastedSlice(dom, schema, onPaste, () => replaces ? [html(doc), html(docWithout(dom, $target))] : [html(doc)], {
-          // Pasted cells go over those of the table, and the rest of the selection stays.
-          labels: noteLabels(doc, replaces && !inTable(selection.$head) ? selection : null),
-          inTable: inTable($target),
-        });
+        const read = (replaced: Selection | null): Slice | null =>
+          pastedSlice(dom, schema, onPaste, () => replaces ? [html(doc), html(docWithout(dom, $target))] : [html(doc)], { labels: noteLabels(doc, replaced), inTable: inTable($target) });
+        const split = (content: Fragment): ProseMirrorNode[] => {
+          const blocks: ProseMirrorNode[] = [];
+          state.notes = [];
+          content.forEach(node => { (node.type.name === 'carveFootnote' ? state.notes : blocks).push(node); });
+          return blocks;
+        };
+        let slice = read(replaces ? selection : null);
+        let blocks = split(slice?.content ?? Fragment.empty);
+        // A table alone goes over the cells of the one that the selection ends in, and the rest of the selection stays.
+        if (replaces && state.notes.length && isInTable(editor.state) && blocks.length === 1 && blocks[0].type.spec.tableRole === 'table') {
+          slice = read(null);
+          blocks = split(slice?.content ?? Fragment.empty);
+        }
         state.rejected = slice === Slice.empty;
         if (!slice) return fallback.parseSlice(dom, options);
-        const blocks: ProseMirrorNode[] = [];
-        slice.content.forEach(node => { (node.type.name === 'carveFootnote' ? state.notes : blocks).push(node); });
         return state.notes.length ? new Slice(Fragment.from(blocks), 0, 0) : slice;
       },
     };
