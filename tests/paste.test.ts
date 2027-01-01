@@ -406,6 +406,14 @@ describe('a copy from a browser', () => {
     expect(paste(html)).toBe(expected);
   });
 
+  it.each([
+    ['breaks', 'one<br>  two<br><br>three<br>', 'one\n  two\n\nthree'],
+    ['spans drawn as blocks', '<code><span style="display: block;">one</span><span style="display: block;">  <b>two</b></span><span style="display: block;"><br></span><span style="display: block;">three</span></code>', 'one\n  two\n\nthree'],
+    ['inline spans', '<code><span style="display: inline;">one</span><span> two</span></code>', 'one two'],
+  ])('keeps the lines of code with %s', (_, html, expected) => {
+    expect(paste(`<p>x</p><pre style="${COMPUTED}">${html}</pre>`)).toBe(`x\n\n\`\`\`\n${expected}\n\`\`\`\n`);
+  });
+
   it('puts code alone into the text at the caret', () => {
     expect(paste(span('monospace', 'x'), 'Use  now\n', 'Use ')).toBe('Use `x` now\n');
   });

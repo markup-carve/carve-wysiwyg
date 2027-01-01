@@ -220,11 +220,13 @@ function readLists(root: HTMLElement, office: boolean): void {
 
 /** Every line of code ends with a line feed, whatever the page ends it with. */
 function readCode(root: HTMLElement): void {
+  // Highlighters also draw each line as a span.
+  const isLine = (node: Node): boolean => /^(DIV|P)$/.test(node.nodeName) || node.nodeName === 'SPAN' && styleOf(node as Element, 'display') === 'block';
   for (const code of all(root, 'pre')) {
     all(code, 'br').forEach(rest => rest.replaceWith('\n'));
-    for (const line of all(code, 'div, p').reverse()) {
+    for (const line of all(code, '*').filter(isLine).reverse()) {
       const before = line.previousSibling;
-      if (before?.textContent && !/^(DIV|P)$/.test(before.nodeName) && !before.textContent.endsWith('\n')) line.before('\n');
+      if (before?.textContent && !isLine(before) && !before.textContent.endsWith('\n')) line.before('\n');
       if (line.nextSibling && !line.textContent?.endsWith('\n')) line.append('\n');
       unwrap(line);
     }
