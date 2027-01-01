@@ -427,6 +427,10 @@ describe('a copy from a browser', () => {
     expect(losses).toEqual([]);
   });
 
+  it('reads a limited number of spanned columns', () => {
+    expect(paste(table('<col span="1000" style="width: 50%;">'.repeat(50))).match(/50/g)?.length).toBeLessThan(1100);
+  });
+
   it.each([
     ['in pixels', '<col width="40"><col style="width: 60px;">', ''],
     ['of a free column without the width of the table', '<col style="width: 377.391px;"><col>', ''],
