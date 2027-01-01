@@ -389,3 +389,24 @@ describe('buttons beside code', () => {
     expect(paste(html)).toBe(expected);
   });
 });
+
+/** The style that Chromium writes into the first element of a copy. */
+const COMPUTED = 'color: rgb(0, 0, 0); font-size: medium; font-style: normal; font-weight: 400; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; white-space: normal; widows: 2; word-spacing: 0px; text-decoration-thickness: initial;';
+
+describe('a copy from a browser', () => {
+  const span = (font: string, text: string, style = ' display: inline !important; float: none;') => `<span style="${COMPUTED} font-family: ${font};${style}">${text}</span>`;
+
+  it.each([
+    ['a paragraph that is only code', span('ui-monospace, Menlo, monospace', 'npm ci'), '`npm ci`\n'],
+    ['code in a font without the generic name', span('Consolas, &quot;Courier New&quot;', 'npm ci'), '`npm ci`\n'],
+    ['words in another font', span('Arial', 'npm ci'), 'npm ci\n'],
+    ['a monospaced span that a page wrote', span('monospace', 'npm ci', ''), 'npm ci\n'],
+    ['code beside code', `<code style="${COMPUTED}">a</code>${span('Arial', '<span> </span>')}<code style="${COMPUTED}">b</code>`, '`a` `b`\n'],
+  ])('%s', (_, html, expected) => {
+    expect(paste(html)).toBe(expected);
+  });
+
+  it('puts code alone into the text at the caret', () => {
+    expect(paste(span('monospace', 'x'), 'Use  now\n', 'Use ')).toBe('Use `x` now\n');
+  });
+});

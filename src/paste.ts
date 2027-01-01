@@ -110,6 +110,17 @@ function readStyles(root: HTMLElement): void {
   }
 }
 
+/** Chromium copies text whose element it leaves out as a span with this style. Code is then known by its font alone. */
+function readSoleCode(root: HTMLElement): void {
+  const [span] = root.children;
+  if (root.children.length !== 1 || span.tagName !== 'SPAN' || span.children.length || root.textContent !== span.textContent) return;
+  if (!/display:\s*inline\s*!important/i.test(span.getAttribute('style') ?? '')) return;
+  if (!/monospace|consolas|courier|menlo|monaco/.test(styleOf(span, 'font-family'))) return;
+  const code = span.ownerDocument.createElement('code');
+  code.append(...span.childNodes);
+  span.replaceWith(code);
+}
+
 /** The number that a list marker of letters stands for, as `i.` is both the first and the ninth. Word counts z, aa, bb. */
 const alphaValue = (letters: string): number =>
   (/^(.)\1*$/i.test(letters) ? (letters.length - 1) * 26 + letters.toLowerCase().charCodeAt(0) - 96 : NaN);
@@ -301,6 +312,7 @@ export function cleanPaste(root: HTMLElement, html: () => string[] = () => []): 
   controls.forEach(button => button.remove());
   all(root, 'button').forEach(unwrap);
   readCode(root);
+  readSoleCode(root);
   readStyles(root);
   readLists(root, office);
   readTables(root, suite);
