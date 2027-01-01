@@ -16,6 +16,15 @@ import { isListTable, openEmptyCells } from './list-table';
 /** Something in the pasted HTML that has no place in the document. */
 export type PasteLoss = string;
 
+/** What the place of a paste says about it. */
+interface PasteContext {
+  /** The labels of the footnotes in the document. */
+  labels: ReadonlySet<string>;
+  /** Whether the paste goes into a table, where its rows are no table of their own. */
+  inTable: boolean;
+}
+const NOWHERE: PasteContext = { labels: new Set(), inTable: false };
+
 const BLOCKS = 'p, div, ul, ol, dl, pre, blockquote, table, h1, h2, h3, h4, h5, h6, hr, figure, details';
 /** Wrappers that only lay out a page. */
 const LAYOUT = 'div, section, article, main, header, footer, nav, aside, address, center, hgroup, form, fieldset';
@@ -272,6 +281,21 @@ function servesCode(button: Element): boolean {
   return around.every(isBlock) && around.some(node => node?.nodeType === 1 && ((node as Element).matches('pre') || !!(node as Element).querySelector('pre')));
 }
 
+/** A spreadsheet has no header cells, so the first of several copied rows is the header row. */
+function readSheetHeads(root: HTMLElement): void {
+  for (const table of all(root, 'table')) {
+    const [head, ...rows] = all(table, 'tr');
+    const cells = head ? all(head, 'td') : [];
+    if (!rows.length || table.querySelector('th, table') || !head.textContent?.trim() || cells.some(cell => Number(cell.getAttribute('rowspan')) > 1)) continue;
+    for (const cell of cells) {
+      const header = cell.ownerDocument.createElement('th');
+      for (const { name, value } of cell.attributes) header.setAttribute(name, value);
+      header.append(...cell.childNodes);
+      cell.replaceWith(header);
+    }
+  }
+}
+
 /** Office programs write a vertical alignment into every cell, so `suite` leaves it out. */
 function readTables(root: HTMLElement, suite: boolean): void {
   for (const cell of all(root, 'td, th')) {
@@ -389,22 +413,25 @@ function dropIds(root: HTMLElement, html: () => string[]): void {
 }
 
 /** Reduce the HTML of another program to what it says, in the elements that the importer reads. Returns what that changes. */
-export function cleanPaste(root: HTMLElement, html: () => string[] = () => [], labels: ReadonlySet<string> = new Set()): PasteLoss[] {
+export function cleanPaste(root: HTMLElement, html: () => string[] = () => [], context: PasteContext = NOWHERE): PasteLoss[] {
   const losses: PasteLoss[] = [];
   const office = /\bmso-|urn:schemas-microsoft-com|content="LibreOffice/i.test(root.innerHTML);
+  const sheet = /<google-sheets-html-origin|content="?(?:Excel\.Sheet|Microsoft Excel)/i.test(root.innerHTML)
+    || /content="LibreOffice/i.test(root.innerHTML) && !root.querySelector('td > p') && Array.from(root.children).every(element => element.matches('table, title, meta, style'));
   const suite = office || /\bid="docs-internal-guid|<google-sheets-html-origin/i.test(root.innerHTML);
   const comments = root.ownerDocument.createTreeWalker(root, 128);
   const found: Node[] = [];
   while (comments.nextNode()) found.push(comments.currentNode);
   found.forEach(node => node.parentNode?.removeChild(node));
   all(root, 'style, script, meta, link, title, base, noscript, template, br.Apple-interchange-newline, a[href^="#"] svg, svg[aria-hidden="true"]').forEach(element => element.remove());
-  const footnotes = findNotes(root, labels);
+  const footnotes = findNotes(root, context.labels);
   // The links back to a reference are no text of the note.
   for (const { section } of footnotes) all(section, BACKLINK).forEach(removeBacklink);
   dropIds(root, html);
   const controls = all(root, 'button').filter(servesCode);
   controls.forEach(button => button.remove());
   all(root, 'button').forEach(unwrap);
+  if (sheet && !context.inTable) readSheetHeads(root);
   readCode(root);
   readSoleCode(root);
   readStyles(root);
@@ -515,12 +542,12 @@ export function importPaste(root: HTMLElement): { source: string; losses: PasteL
 }
 
 /** The pasted document as a slice, or null when there is nothing in it for the importer. */
-function pastedSlice(dom: Node, schema: Schema, report: (losses: PasteLoss[]) => void, html: () => string[], labels: ReadonlySet<string>): Slice | null {
+function pastedSlice(dom: Node, schema: Schema, report: (losses: PasteLoss[]) => void, html: () => string[], context: PasteContext): Slice | null {
   const root = (dom.ownerDocument as Document).implementation.createHTMLDocument('').createElement('div');
   // Rows and cells copied without their table come in one that ProseMirror made.
   const table = dom.nodeType === 1 ? (dom as Element).closest('table') : null;
   root.innerHTML = table?.outerHTML ?? Array.from(dom.childNodes).map(node => (node as Element).outerHTML ?? (node.nodeType === 3 ? escapeText((node as Text).data) : '')).join('');
-  const opened = cleanPaste(root, html, labels);
+  const opened = cleanPaste(root, html, context);
   const { source, losses } = importPaste(root);
   losses.unshift(...new Set(opened));
   report(losses);
@@ -550,6 +577,11 @@ const stateOf = (editor: Editor): PasteState => (editor.storage as unknown as { 
 
 /** Whether the item at `depth` is a cell of a list table, whose rows are items too. */
 const isCell = ($pos: ResolvedPos, depth: number): boolean => depth > 4 && isListTable($pos.node(depth - 4).attrs.carve);
+
+function inTable($pos: ResolvedPos): boolean {
+  for (let depth = $pos.depth; depth > 0; depth--) if ($pos.node(depth).type.spec.tableRole === 'table' || isCell($pos, depth)) return true;
+  return false;
+}
 
 /** The labels of the footnotes in `doc`, without those that the paste replaces. */
 function noteLabels(doc: ProseMirrorNode, replaced: Selection | null): Set<string> {
@@ -590,7 +622,10 @@ const PasteParser = Extension.create<PasteOptions>({
         const { doc, selection } = editor.state;
         const $target = target;
         const replaces = !state.dropping && !selection.empty && $target.pos === selection.from;
-        const slice = pastedSlice(dom, schema, onPaste, () => replaces ? [html(doc), html(docWithout(dom, $target))] : [html(doc)], noteLabels(doc, replaces ? selection : null));
+        const slice = pastedSlice(dom, schema, onPaste, () => replaces ? [html(doc), html(docWithout(dom, $target))] : [html(doc)], {
+          labels: noteLabels(doc, replaces ? selection : null),
+          inTable: inTable($target),
+        });
         state.rejected = slice === Slice.empty;
         if (!slice) return fallback.parseSlice(dom, options);
         const blocks: ProseMirrorNode[] = [];
@@ -622,7 +657,7 @@ const PasteParser = Extension.create<PasteOptions>({
     const docWithout = (dom: Node, $target: ResolvedPos): ProseMirrorNode => {
       const copy = ((dom as Element).closest?.('table') ?? dom).cloneNode(true) as Element;
       all(copy, '[id]').forEach(element => element.removeAttribute('id'));
-      const slice = pastedSlice(copy, schema, () => {}, () => [], new Set()) ?? Slice.empty;
+      const slice = pastedSlice(copy, schema, () => {}, () => [], NOWHERE) ?? Slice.empty;
       const tr = editor.state.tr.replaceSelection(openFor(Slice.maxOpen(slice.content), $target));
       // Applied, so that the kit repairs what a cell cannot hold.
       return editor.state.apply(tr.setMeta('paste', true)).doc;
