@@ -717,8 +717,9 @@ const PasteParser = Extension.create<PasteOptions>({
         const { doc, selection } = editor.state;
         const $target = target;
         const replaces = !state.dropping && !selection.empty && $target.pos === selection.from;
+        let losses: PasteLoss[] = [];
         const read = (replaced: Selection | null): Slice | null =>
-          pastedSlice(dom, schema, onPaste, () => replaces ? [html(doc), html(docWithout(dom, $target))] : [html(doc)], { labels: noteLabels(doc, replaced), inTable: inTable($target) });
+          pastedSlice(dom, schema, found => { losses = found; }, () => replaces ? [html(doc), html(docWithout(dom, $target))] : [html(doc)], { labels: noteLabels(doc, replaced), inTable: inTable($target) });
         const split = (content: Fragment): ProseMirrorNode[] => {
           const blocks: ProseMirrorNode[] = [];
           state.notes = [];
@@ -732,6 +733,7 @@ const PasteParser = Extension.create<PasteOptions>({
           slice = read(null);
           blocks = split(slice?.content ?? Fragment.empty);
         }
+        onPaste(losses);
         state.rejected = slice === Slice.empty;
         if (!slice) return fallback.parseSlice(dom, options);
         return state.notes.length ? new Slice(Fragment.from(blocks), 0, 0) : slice;

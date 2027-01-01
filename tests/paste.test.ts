@@ -10,12 +10,14 @@ import { cleanPaste } from '../src/paste';
 
 let editor: Editor;
 let losses: string[];
+let reports: number;
 afterEach(() => editor.destroy());
 
 /** The source after `html` is pasted into `source`, behind the text `behind`. */
 function paste(html: string, source = '', behind = ''): string {
   losses = [];
-  editor = createCarveEditor({ element: document.createElement('div'), onPaste: found => { losses = found; } });
+  reports = 0;
+  editor = createCarveEditor({ element: document.createElement('div'), onPaste: found => { losses = found; reports++; } });
   setCarveDocument(editor, carveToEditorDocument(source));
   if (behind) {
     let at = -1;
@@ -568,6 +570,15 @@ describe('a copy from a browser', () => {
     editor.commands.setTextSelection({ from: 1, to: end });
     editor.view.pasteHTML(html, new Event('paste') as ClipboardEvent);
     expect(editorToCarve(editor)).toBe(expected);
+  });
+
+  it('reports the losses of cells with a footnote once', () => {
+    paste('', '| B | c |\n');
+    select('B');
+    reports = 0;
+    editor.view.pasteHTML(inCell.replace('<td>y', '<td>y<video src="v.mp4"></video>'), new Event('paste') as ClipboardEvent);
+    expect(reports).toBe(1);
+    expect(losses).toEqual(['video has no form in Carve and is left out']);
   });
 
   it('keeps only the notes whose reference stays when some of the cells do not fit', () => {
