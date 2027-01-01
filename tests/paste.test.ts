@@ -414,6 +414,37 @@ describe('a copy from a browser', () => {
     expect(paste(`<p>x</p><pre style="${COMPUTED}">${html}</pre>`)).toBe(`x\n\n\`\`\`\n${expected}\n\`\`\`\n`);
   });
 
+  const table = (columns: string, style = '', rows = '<tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr>') =>
+    `<table style="${COMPUTED}${style}"><colgroup>${columns}</colgroup><tbody>${rows}</tbody></table>`;
+
+  it.each([
+    ['percentages', '<col width="40%"><col style="width: 60%;">', '', '{widths=40,60}'],
+    ['one for several columns', '<col span="2" style="width: 50%;">', '', '{widths=50,50}'],
+    ['the pixels of percentages', '<col style="width: 314.5px;"><col style="width: 943.5px;">', ' width: 1264px;', '{widths=25,75}'],
+    ['the pixels of a percentage beside a free column', '<col style="width: 377.391px;"><col>', ' width: 1264px;', '{widths=30}'],
+  ])('keeps column widths: %s', (_, columns, style, expected) => {
+    expect(paste(table(columns, style))).toBe(`${expected}\n|= a |= b |\n| 1 | 2 |\n`);
+    expect(losses).toEqual([]);
+  });
+
+  it.each([
+    ['in pixels', '<col width="40"><col style="width: 60px;">', ''],
+    ['of a free column without the width of the table', '<col style="width: 377.391px;"><col>', ''],
+    ['above the whole table', '<col style="width: 150%;"><col>', ''],
+  ])('leaves out column widths %s', (_, columns, style) => {
+    expect(paste(table(columns, style))).toBe('|= a |= b |\n| 1 | 2 |\n');
+    expect(losses).toEqual([]);
+  });
+
+  it.each([
+    ['behind a free column', table('<col><col style="width: 30%;">'), 'the column widths are left out, as a column in front has none'],
+    ['of a table with blocks in its cells', table('<col width="40%"><col width="60%">', '', '<tr><td><ul><li>1</li></ul></td><td>2</td></tr>'),
+      'the column widths of a table with blocks in its cells are left out'],
+  ])('reports column widths %s', (_, html, loss) => {
+    expect(paste(html)).not.toContain('widths');
+    expect(losses).toEqual([loss]);
+  });
+
   it('puts code alone into the text at the caret', () => {
     expect(paste(span('monospace', 'x'), 'Use  now\n', 'Use ')).toBe('Use `x` now\n');
   });

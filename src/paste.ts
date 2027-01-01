@@ -27,7 +27,7 @@ const CONTAINERS = `${BLOCKS}, ${LAYOUT}, li, dt, dd, summary, figcaption, capti
 const HEADINGS = 'h1, h2, h3, h4, h5, h6';
 const KEPT: Record<string, readonly string[]> = {
   '*': ['id', 'lang', 'title'],
-  a: ['href'], img: ['src', 'alt', 'width', 'height'], ol: ['start', 'type', 'reversed'], li: ['value'], input: ['type', 'checked'],
+  a: ['href'], col: ['style'], img: ['src', 'alt', 'width', 'height'], ol: ['start', 'type', 'reversed'], li: ['value'], input: ['type', 'checked'],
   td: ['colspan', 'rowspan'], th: ['colspan', 'rowspan'], video: ['src'], audio: ['src'], iframe: ['src'],
 };
 
@@ -276,7 +276,43 @@ function readTables(root: HTMLElement, suite: boolean): void {
     if (kept.length) cell.setAttribute('style', kept.join(';'));
     if (cell.children.length === 1 && cell.children[0].matches('p') && cell.textContent?.trim() === cell.children[0].textContent?.trim()) unwrapInto(cell, cell.children[0]);
   }
-  all(root, 'colgroup').forEach(group => group.remove());
+  for (const table of all(root, 'table')) readWidths(table, suite);
+}
+
+/**
+ * Keep the column widths that are a share of the table. Chromium copies a percentage as the pixels it came to, mostly
+ * with a fraction, which tells it from a width that the page or an office program gives in pixels.
+ */
+function readWidths(table: HTMLElement, suite: boolean): void {
+  const groups = all(table, 'colgroup').filter(group => group.closest('table') === table);
+  // The importer reads each column by itself. HTML limits a span to 1000.
+  for (const column of groups.length ? all(groups[0], 'col[span]') : []) {
+    const span = Math.min(Number.parseInt(column.getAttribute('span') ?? '', 10) || 1, 1000);
+    column.removeAttribute('span');
+    for (let more = 1; more < span; more++) column.after(column.cloneNode());
+  }
+  const columns = groups.length ? all(groups[0], 'col') : [];
+  const widths = columns.map(column => styleOf(column, 'width') || (column.getAttribute('width') ?? '').trim());
+  const pixels = widths.map(width => Number(/^(\d+(?:\.\d+)?)px$/.exec(width)?.[1] ?? NaN));
+  let shares = widths.map(width => Number(/^(\d+(?:\.\d+)?)%$/.exec(width)?.[1] ?? NaN));
+  if (!suite && shares.every(Number.isNaN) && pixels.some(width => width % 1 > 0)) {
+    const whole = Number(/^(\d+(?:\.\d+)?)px$/.exec(styleOf(table, 'width'))?.[1] ?? NaN);
+    // The width of the table also holds the gaps between its cells, so with a column left out a share is not exact.
+    const complete = !pixels.some(Number.isNaN);
+    const sum = complete ? pixels.reduce((total, width) => total + width, 0) : whole;
+    let left = 100;
+    shares = pixels.map(width => {
+      const share = Math.min(complete ? Math.round(width / sum * 1000) / 10 : Math.round(width / sum * 100), left);
+      if (share) left = Math.round((left - share) * 10) / 10;
+      return share;
+    });
+  }
+  const kept = shares.map(share => share > 0 && share <= 100);
+  groups.slice(kept.includes(true) ? 1 : 0).forEach(group => group.remove());
+  columns.forEach((column, index) => {
+    column.removeAttribute('style');
+    if (kept[index]) column.setAttribute('style', `width: ${shares[index]}%`);
+  });
 }
 
 /** Pages are full of ids. Only the one that a link in the paste leads to says something. */
@@ -406,6 +442,8 @@ function lossText({ code, message, foreignType }: { code: string; message: strin
   if (code === 'import-whitespace-normalized') return null;
   if (code === 'import-element-dropped' && foreignType) return `${foreignType} has no form in Carve and is left out`;
   if (/field rowspan/.test(message)) return 'a cell merged over rows and columns keeps only its columns';
+  if (/field columns /.test(message)) return 'the column widths are left out, as a column in front has none';
+  if (/column width of a list table/.test(message)) return 'the column widths of a table with blocks in its cells are left out';
   if (/field dir /.test(message)) return 'the text direction is left out';
   if (/a ruby node/.test(message)) return 'the reading of a ruby annotation stands in brackets';
   return message;
