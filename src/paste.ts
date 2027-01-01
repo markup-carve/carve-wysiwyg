@@ -568,7 +568,13 @@ function pastedSlice(dom: Node, schema: Schema, report: (losses: PasteLoss[]) =>
 const escapeText = (text: string): string => text.replace(/[&<>]/g, character => `&#${character.charCodeAt(0)};`);
 
 /** What the parser did with the current paste, for the handler that decides about it. */
-interface PasteState { parsed: boolean; rejected: boolean; dropping: boolean }
+interface PasteState {
+  parsed: boolean;
+  rejected: boolean;
+  dropping: boolean;
+  /** Footnotes of the paste. They go to the end of the document, as they would part the text at the caret. */
+  notes: ProseMirrorNode[];
+}
 interface PasteOptions {
   onPaste: (losses: PasteLoss[]) => void;
   /** A document as HTML, for the ids it has. */
@@ -604,6 +610,7 @@ const PasteParser = Extension.create<PasteOptions>({
   // Undo would take text that was typed right before the paste along with it.
   dispatchTransaction({ transaction, next }) {
     next(transaction.getMeta('paste') ? closeHistory(transaction) : transaction);
+    if (transaction.docChanged) stateOf(this.editor).notes = [];
   },
   addProseMirrorPlugins() {
     const { editor } = this;
@@ -612,13 +619,11 @@ const PasteParser = Extension.create<PasteOptions>({
     const state = stateOf(this.editor);
     const fallback = SchemaParser.fromSchema(schema);
     let target: ResolvedPos | null = null;
-    /** Footnotes of the current paste. They go to the end of the document, as they would part the text at the caret. */
-    let notes: ProseMirrorNode[] = [];
     const parser = {
       parseSlice(dom: Node, options?: ParseOptions): Slice {
         state.parsed = true;
         target = null;
-        notes = [];
+        state.notes = [];
         // Plain text and a copy from a ProseMirror editor keep their whitespace; both are read as they are.
         if (options?.preserveWhitespace) {
           onPaste([]);
@@ -635,8 +640,8 @@ const PasteParser = Extension.create<PasteOptions>({
         state.rejected = slice === Slice.empty;
         if (!slice) return fallback.parseSlice(dom, options);
         const blocks: ProseMirrorNode[] = [];
-        slice.content.forEach(node => { (node.type.name === 'carveFootnote' ? notes : blocks).push(node); });
-        return notes.length ? new Slice(Fragment.from(blocks), 0, 0) : slice;
+        slice.content.forEach(node => { (node.type.name === 'carveFootnote' ? state.notes : blocks).push(node); });
+        return state.notes.length ? new Slice(Fragment.from(blocks), 0, 0) : slice;
       },
     };
     const replacesLines = ($target: ResolvedPos): boolean => {
@@ -670,10 +675,8 @@ const PasteParser = Extension.create<PasteOptions>({
     };
     return [new Plugin({
       appendTransaction(transactions, _, { tr }) {
-        if (!notes.length || !transactions.some(done => done.docChanged && (done.getMeta('paste') || done.getMeta('uiEvent') === 'drop'))) return null;
-        tr.insert(tr.doc.content.size, notes);
-        notes = [];
-        return tr;
+        if (!state.notes.length || !transactions.some(done => done.docChanged && (done.getMeta('paste') || done.getMeta('uiEvent') === 'drop'))) return null;
+        return tr.insert(tr.doc.content.size, state.notes);
       },
       props: {
         clipboardParser: parser as unknown as SchemaParser,
@@ -741,7 +744,7 @@ export const PasteImport = Extension.create<PasteOptions, PasteState>({
   // Ahead of every other handler, which would replace the selection with nothing.
   priority: 1000,
   addOptions: () => ({ onPaste: () => {}, html: () => '' }),
-  addStorage: (): PasteState => ({ parsed: false, rejected: false, dropping: false }),
+  addStorage: (): PasteState => ({ parsed: false, rejected: false, dropping: false, notes: [] }),
   addExtensions() {
     return [PasteParser.configure(this.options)];
   },

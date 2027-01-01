@@ -485,6 +485,16 @@ describe('a copy from a browser', () => {
     expect(editorToCarve(editor)).toBe(expected);
   });
 
+  it('keeps the note of a footnote when the paste is applied on trial first', () => {
+    paste('', 'B\n');
+    editor.commands.setTextSelection(2);
+    const { view } = editor;
+    const dispatch = view.dispatch.bind(view);
+    view.dispatch = tr => { view.state.apply(tr); view.dispatch = dispatch; dispatch(tr); };
+    view.pasteHTML(note(`${PAGE}#fn1`), new Event('paste') as ClipboardEvent);
+    expect(editorToCarve(editor)).toBe('BA[^1].\n\n[^1]: Note.\n');
+  });
+
   it('keeps a reference without its note as a link', () => {
     expect(paste(`<p>A<sup><a href="${PAGE}#fn-1" data-footnote-ref="">1</a></sup>.</p>`)).toBe(`A{^[1](${PAGE}#fn-1)^}.\n`);
   });
