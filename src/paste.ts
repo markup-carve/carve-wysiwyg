@@ -392,6 +392,8 @@ function findNotes(root: HTMLElement, taken: ReadonlySet<string>): PastedNotes[]
   const references = sections.length ? all(root, 'a[role="doc-noteref"], a[data-footnote-ref], a.footnote-ref, sup.footnote-ref > a') : [];
   const byFragment = new Map<string, HTMLElement[]>();
   for (const link of references) {
+    // Code holds text only.
+    if (link.closest('pre')) continue;
     const links = byFragment.get(fragmentOf(link)) ?? [];
     links.push(link);
     byFragment.set(fragmentOf(link), links);

@@ -610,6 +610,11 @@ describe('a copy from a browser', () => {
     expect(paste('<section class="footnotes"><ol><li id="fn1"><p>Note.</p></li></ol></section>')).toBe('. Note.\n');
   });
 
+  it('keeps the note of a reference in code as a list', () => {
+    expect(paste('<pre>a<a href="#fn1" role="doc-noteref">1</a></pre><section role="doc-endnotes"><ol><li id="fn1"><p>Note.</p></li></ol></section>')).toBe('```\na1\n```\n\n.{#fn1} Note.\n');
+    expect(losses).toEqual([]);
+  });
+
   it('puts code alone into the text at the caret', () => {
     expect(paste(span('monospace', 'x'), 'Use  now\n', 'Use ')).toBe('Use `x` now\n');
   });
