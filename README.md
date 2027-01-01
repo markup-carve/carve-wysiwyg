@@ -53,8 +53,9 @@ in its cells becomes a list table (`::: list-table`), shown and edited as a
 table. Anything in the editor that Carve source cannot hold is listed under
 **Validation** as "Not saved as shown".
 Text pasted from Word, Google Docs, LibreOffice or a web page goes through the
-engine's HTML importer, so lists, checkboxes, captions, cell alignment and image
-sizes are kept. Colors, fonts, classes and page layout are left out, and so are ids
+engine's HTML importer, so lists, checkboxes, captions, footnotes, cell alignment,
+column widths in percent and image sizes are kept. The first row of a spreadsheet
+copy becomes the header row. Colors, fonts, classes and page layout are left out, and so are ids
 that no link in the pasted text leads to. Content that
 Carve has no form for, such as a video, is listed as "Not pasted as shown".
 Single fenced code blocks are available directly from the **Code block** toolbar
