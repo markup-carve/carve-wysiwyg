@@ -493,3 +493,34 @@ describe('a copy from a browser', () => {
     expect(paste(span('monospace', 'x'), 'Use  now\n', 'Use ')).toBe('Use `x` now\n');
   });
 });
+
+describe('a copy from a spreadsheet', () => {
+  const rows = (head = '<td>Name</td><td>Count</td>') => `<tr>${head}</tr><tr><td>Ada</td><td align="right">3</td></tr>`;
+  const sheets = (body: string) => `<meta charset="utf-8"><google-sheets-html-origin><table data-sheets-root="1"><colgroup><col width="100"><col width="100"></colgroup><tbody>${body}</tbody></table></google-sheets-html-origin>`;
+  const excel = (body: string) => `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta http-equiv=Content-Type content="text/html; charset=utf-8"><meta name=ProgId content=Excel.Sheet><meta name=Generator content="Microsoft Excel 15"></head><body><table><!--StartFragment--><col width=64 span=2 style='width:48pt'>${body}<!--EndFragment--></table></body></html>`;
+  const calc = (body: string) => `<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title></title><meta name="generator" content="LibreOffice 24.2 (Linux)"/></head><body><table><colgroup span="2" width="85"></colgroup>${body}</table></body></html>`;
+  const TABLE = '|= Name |= Count |\n| Ada |{>} 3 |\n';
+
+  it.each([
+    ['Google Sheets', sheets(rows())],
+    ['Google Sheets with a bold first row', sheets(rows('<td style="font-weight:bold">Name</td><td style="font-weight:bold">Count</td>'))],
+    ['Excel', excel(rows())],
+    ['LibreOffice Calc', calc(rows())],
+  ])('has its first row as the header: %s', (_, html) => {
+    expect(paste(html)).toBe(TABLE);
+    expect(losses).toEqual([]);
+  });
+
+  it.each([
+    ['one row', sheets('<tr><td>Ada</td><td>3</td></tr>'), '| Ada | 3 |\n'],
+    ['an empty first row', sheets('<tr><td></td><td></td></tr><tr><td>Ada</td><td>3</td></tr>'), '| | |\n| Ada | 3 |\n'],
+    ['a table of a page', `<table>${rows()}</table>`, '| Name | Count |\n| Ada |{>} 3 |\n'],
+    ['a table of LibreOffice Writer', `<title></title><meta name="generator" content="LibreOffice 24.2"><table><tr><td><p>a</p></td></tr><tr><td><p>b</p></td></tr></table>`, '| a |\n| b |\n'],
+  ])('has no header row: %s', (_, html, expected) => {
+    expect(paste(html)).toBe(expected);
+  });
+
+  it('fills the cells of a table and leaves them as they are', () => {
+    expect(paste(sheets(rows('<td>1</td><td>2</td>')), '|= a |= b |\n| c | d |\n| e | f |\n', 'c')).toBe('|= a |= b |\n| 1 | 2 |\n| Ada |{>} 3 |\n');
+  });
+});
