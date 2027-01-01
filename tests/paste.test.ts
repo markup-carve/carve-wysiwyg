@@ -524,3 +524,23 @@ describe('a copy from a spreadsheet', () => {
     expect(paste(sheets(rows('<td>1</td><td>2</td>')), '|= a |= b |\n| c | d |\n| e | f |\n', 'c')).toBe('|= a |= b |\n| 1 | 2 |\n| Ada |{>} 3 |\n');
   });
 });
+
+describe('undo after a paste', () => {
+  it.each([
+    ['code', `<span style="${COMPUTED} font-family: monospace; display: inline !important;">x</span>`],
+    ['a footnote', '<p>A<a href="https://x.test/#fn1" role="doc-noteref">1</a>.</p><section role="doc-endnotes"><ol><li id="fn1"><p>Note.</p></li></ol></section>'],
+    ['a table with widths', '<p>x</p><table><colgroup><col width="40%"><col width="60%"></colgroup><tr><td>1</td><td>2</td></tr></table>'],
+    ['lines of code', '<pre>a<br>b</pre>'],
+  ])('brings back the document with the text typed right before it: %s', (_, html) => {
+    const source = '= T {#i}\n\nText  /here/\n\n- a\n';
+    paste('', source);
+    editor.commands.setTextSelection(editor.state.doc.content.size - 3);
+    editor.view.dispatch(editor.state.tr.insertText('typed'));
+    const [document, saved] = [editor.getJSON(), editorToCarve(editor)];
+    editor.view.pasteHTML(html, new Event('paste') as ClipboardEvent);
+    expect(editorToCarve(editor)).not.toBe(saved);
+    editor.commands.undo();
+    expect(editor.getJSON()).toEqual(document);
+    expect(editorToCarve(editor)).toBe(saved);
+  });
+});

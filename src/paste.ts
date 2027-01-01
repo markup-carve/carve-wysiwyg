@@ -7,6 +7,7 @@
  */
 import { type Editor, Extension, type JSONContent } from '@tiptap/core';
 import { DOMParser as SchemaParser, Fragment, type Node as ProseMirrorNode, type ParseOptions, type ResolvedPos, type Schema, Slice } from '@tiptap/pm/model';
+import { closeHistory } from '@tiptap/pm/history';
 import { Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import * as carve from '@markup-carve/carve';
@@ -599,6 +600,10 @@ const PasteParser = Extension.create<PasteOptions>({
   name: 'pasteParser',
   // Behind the kit's own parser, which asks the next one and adapts its slice to a figure.
   priority: 1,
+  // Undo would take text that was typed right before the paste along with it.
+  dispatchTransaction({ transaction, next }) {
+    next(transaction.getMeta('paste') ? closeHistory(transaction) : transaction);
+  },
   addProseMirrorPlugins() {
     const { editor } = this;
     const { schema } = editor;
