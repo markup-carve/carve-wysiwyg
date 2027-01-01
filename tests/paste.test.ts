@@ -429,6 +429,12 @@ describe('a copy from a browser', () => {
     ['one for several columns', '<col span="2" style="width: 50%;">', '', '{widths=50,50}'],
     ['the pixels of percentages', '<col style="width: 314.5px;"><col style="width: 943.5px;">', ' width: 1264px;', '{widths=25,75}'],
     ['the pixels of a percentage beside a free column', '<col style="width: 377.391px;"><col>', ' width: 1264px;', '{widths=30}'],
+    ['in several groups', '<col width="40%"></colgroup><colgroup><col width="60%">', '', '{widths=40,60}'],
+    ['the pixels in several groups', '<col style="width: 314.5px;"></colgroup><colgroup><col style="width: 943.5px;">', '', '{widths=25,75}'],
+    ['of a group without columns', '<col width="40%"></colgroup><colgroup style="width: 60%">', '', '{widths=40,60}'],
+    ['in front of a group that spans the rest', '<col width="40%"></colgroup><colgroup span="2"></colgroup><colgroup><col width="30%">', '', '{widths=40}'],
+    ['of more columns than the table has', '<col width="40%"><col width="60%"><col width="10%">', '', '{widths=40,60}'],
+    ['the pixels of more columns than the table has', '<col style="width: 314.5px;"><col style="width: 943.5px;"><col><col style="width: 10.5px;">', '', '{widths=25,75}'],
   ])('keeps column widths: %s', (_, columns, style, expected) => {
     expect(paste(table(columns, style))).toBe(`${expected}\n|= a |= b |\n| 1 | 2 |\n`);
     expect(losses).toEqual([]);
@@ -459,6 +465,7 @@ describe('a copy from a browser', () => {
 
   it.each([
     ['behind a free column', table('<col><col style="width: 30%;">'), 'the column widths are left out, as a column in front has none'],
+    ['behind a group without one', table('<col></colgroup><colgroup><col style="width: 30%;">'), 'the column widths are left out, as a column in front has none'],
     ['of a table with blocks in its cells', table('<col width="40%"><col width="60%">', '', '<tr><td><ul><li>1</li></ul></td><td>2</td></tr>'),
       'the column widths of a table with blocks in its cells are left out'],
   ])('reports column widths %s', (_, html, loss) => {

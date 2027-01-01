@@ -347,21 +347,22 @@ function countColumns(table: HTMLElement): number {
  */
 function readWidths(table: HTMLElement, suite: boolean): void {
   const groups = all(table, 'colgroup').filter(group => group.closest('table') === table);
-  // The importer reads each column by itself. It writes at most 1000.
-  let room = 1000;
-  for (const column of groups.length ? all(groups[0], 'col[span]') : []) {
-    const span = Number.parseInt(column.getAttribute('span') ?? '', 10) || 1;
-    column.removeAttribute('span');
-    for (let more = 1; more < span && room > 0; more++, room--) column.after(column.cloneNode());
+  if (!groups.length) return;
+  // The importer writes at most 1000.
+  const count = Math.min(countColumns(table), 1000);
+  const widths: string[] = [];
+  // A group without columns stands for as many as it spans.
+  for (const column of groups.flatMap(group => (group.children.length ? Array.from(group.children) : [group]))) {
+    const width = styleOf(column, 'width') || (column.getAttribute('width') ?? '').trim();
+    const span = Number.parseInt(column.getAttribute('span') ?? '', 10);
+    for (const end = Math.min(widths.length + (span > 0 ? span : 1), count); widths.length < end;) widths.push(width);
   }
-  const columns = groups.length ? all(groups[0], 'col') : [];
-  const widths = columns.map(column => styleOf(column, 'width') || (column.getAttribute('width') ?? '').trim());
   const pixels = widths.map(width => Number(/^(\d+(?:\.\d+)?)px$/.exec(width)?.[1] ?? NaN));
   let shares = widths.map(width => Number(/^(\d+(?:\.\d+)?)%$/.exec(width)?.[1] ?? NaN));
   if (!suite && shares.every(Number.isNaN) && pixels.some(width => width % 1 > 0)) {
     const whole = Number(/^(\d+(?:\.\d+)?)px$/.exec(styleOf(table, 'width'))?.[1] ?? NaN);
     // The width of the table also holds the gaps between its cells, so with a column left out a share is not exact.
-    const complete = columns.length === countColumns(table) && !pixels.some(Number.isNaN);
+    const complete = widths.length === count && !pixels.some(Number.isNaN);
     const sum = complete ? pixels.reduce((total, width) => total + width, 0) : whole;
     let left = 100;
     shares = pixels.map(width => {
@@ -371,11 +372,13 @@ function readWidths(table: HTMLElement, suite: boolean): void {
     });
   }
   const kept = shares.map(share => share > 0 && share <= 100);
-  groups.slice(kept.includes(true) ? 1 : 0).forEach(group => group.remove());
-  columns.forEach((column, index) => {
-    column.removeAttribute('style');
-    if (kept[index]) column.setAttribute('style', `width: ${shares[index]}%`);
-  });
+  const [first, ...others] = groups;
+  (kept.includes(true) ? others : groups).forEach(group => group.remove());
+  first.replaceChildren(...kept.map((keep, index) => {
+    const column = table.ownerDocument.createElement('col');
+    if (keep) column.setAttribute('style', `width: ${shares[index]}%`);
+    return column;
+  }));
 }
 
 interface PastedNotes { section: HTMLElement; notes: Array<{ item: HTMLElement; id: string; references: HTMLElement[] }> }
