@@ -25,6 +25,7 @@ const BARE = 'font, big, small, tt, var, samp, cite, time, label, bdi';
 const MEDIA = 'img, video, audio, iframe, svg, canvas, object, embed';
 const CONTAINERS = `${BLOCKS}, ${LAYOUT}, li, dt, dd, summary, figcaption, caption, thead, tbody, tfoot, tr, td, th`;
 const HEADINGS = 'h1, h2, h3, h4, h5, h6';
+const BACKLINK = 'a[role="doc-backlink"], a[data-footnote-backref], a.footnote-backref, a.footnote-back';
 const KEPT: Record<string, readonly string[]> = {
   '*': ['id', 'lang', 'title'],
   a: ['href'], col: ['style'], img: ['src', 'alt', 'width', 'height'], ol: ['start', 'type', 'reversed'], li: ['value'], input: ['type', 'checked'],
@@ -80,6 +81,16 @@ function unwrapInto(heir: Element, element: Element): void {
 }
 
 const all = (root: ParentNode, selector: string): HTMLElement[] => Array.from(root.querySelectorAll<HTMLElement>(selector));
+
+/** The id that a link leads to. */
+function fragmentOf(link: Element): string {
+  const [, target = ''] = /#(.*)$/.exec(link.getAttribute('href') ?? '') ?? [];
+  try {
+    return decodeURIComponent(target);
+  } catch {
+    return target;
+  }
+}
 
 const styleOf = (element: Element, name: string): string =>
   new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*([^;]+)`, 'i').exec(element.getAttribute('style') ?? '')?.[1].trim().toLowerCase() ?? '';
@@ -315,18 +326,60 @@ function readWidths(table: HTMLElement, suite: boolean): void {
   });
 }
 
+interface PastedNotes { section: HTMLElement; notes: Array<{ item: HTMLElement; id: string; references: HTMLElement[] }> }
+
+/**
+ * The footnotes that the paste brings together with a reference. A browser writes the address of the page into the link
+ * between them, so they belong together by its fragment. `taken` holds the labels that the document has.
+ */
+function findNotes(root: HTMLElement, taken: ReadonlySet<string>): PastedNotes[] {
+  const sections = all(root, 'section[role="doc-endnotes"], section.footnotes');
+  const references = sections.length ? all(root, 'a[role="doc-noteref"], a[data-footnote-ref], a.footnote-ref, sup.footnote-ref > a') : [];
+  const byFragment = new Map<string, HTMLElement[]>();
+  for (const link of references) {
+    const links = byFragment.get(fragmentOf(link)) ?? [];
+    links.push(link);
+    byFragment.set(fragmentOf(link), links);
+  }
+  const labels = new Set(taken);
+  return sections.map(section => ({
+    section,
+    notes: all(section, 'ol > li[id]').filter(item => item.parentElement?.parentElement === section).map(item => {
+      // What the importer takes as the label.
+      const label = item.id.replace(/^(user-content-fn-|fn-|fn)/, '') || 'note';
+      let unique = label;
+      for (let count = 2; labels.has(unique); count++) unique = `${label}-${count}`;
+      labels.add(unique);
+      return { item, id: `fn-${unique}`, references: byFragment.get(item.id) ?? [] };
+    }),
+  })).filter(({ notes }) => notes.some(note => note.references.length));
+}
+
+function removeBacklink(link: Element): void {
+  const before = link.previousSibling;
+  link.remove();
+  if (before?.nodeType === 3) (before as Text).data = (before as Text).data.trimEnd();
+}
+
+/** Writes the footnotes in the form that the importer reads. */
+function linkNotes(found: PastedNotes[]): void {
+  for (const { section, notes } of found) {
+    section.setAttribute('role', 'doc-endnotes');
+    for (const { item, id, references } of notes) {
+      item.id = id;
+      for (const link of references) {
+        link.setAttribute('href', `#${id}`);
+        link.setAttribute('role', 'doc-noteref');
+      }
+    }
+  }
+}
+
 /** Pages are full of ids. Only the one that a link in the paste leads to says something. */
 function dropIds(root: HTMLElement, html: () => string[]): void {
   // The icon that a heading has as a link to itself is no text.
   const links = all(root, 'a[href^="#"]').filter(link => link.textContent?.trim() || link.querySelector(MEDIA));
-  const targets = new Set(links.map(link => {
-    const target = (link.getAttribute('href') ?? '').slice(1);
-    try {
-      return decodeURIComponent(target);
-    } catch {
-      return target;
-    }
-  }));
+  const targets = new Set(links.map(fragmentOf));
   // An id the document has already stays with it, or the links there would lead into the paste.
   // Before and after the paste replaced the selection: an id that is only there after comes from the pasted text.
   const [had, ...has] = targets.size ? html().map(text => new Set(all(new DOMParser().parseFromString(text, 'text/html'), '[id]').map(({ id }) => id))) : [];
@@ -336,7 +389,7 @@ function dropIds(root: HTMLElement, html: () => string[]): void {
 }
 
 /** Reduce the HTML of another program to what it says, in the elements that the importer reads. Returns what that changes. */
-export function cleanPaste(root: HTMLElement, html: () => string[] = () => []): PasteLoss[] {
+export function cleanPaste(root: HTMLElement, html: () => string[] = () => [], labels: ReadonlySet<string> = new Set()): PasteLoss[] {
   const losses: PasteLoss[] = [];
   const office = /\bmso-|urn:schemas-microsoft-com|content="LibreOffice/i.test(root.innerHTML);
   const suite = office || /\bid="docs-internal-guid|<google-sheets-html-origin/i.test(root.innerHTML);
@@ -345,6 +398,9 @@ export function cleanPaste(root: HTMLElement, html: () => string[] = () => []): 
   while (comments.nextNode()) found.push(comments.currentNode);
   found.forEach(node => node.parentNode?.removeChild(node));
   all(root, 'style, script, meta, link, title, base, noscript, template, br.Apple-interchange-newline, a[href^="#"] svg, svg[aria-hidden="true"]').forEach(element => element.remove());
+  const footnotes = findNotes(root, labels);
+  // The links back to a reference are no text of the note.
+  for (const { section } of footnotes) all(section, BACKLINK).forEach(removeBacklink);
   dropIds(root, html);
   const controls = all(root, 'button').filter(servesCode);
   controls.forEach(button => button.remove());
@@ -381,6 +437,7 @@ export function cleanPaste(root: HTMLElement, html: () => string[] = () => []): 
   for (const element of all(root, LAYOUT).reverse()) {
     // A block in a cell keeps an id, which a link may lead to.
     if (element.id && element.closest('td, th')) continue;
+    if (footnotes.some(({ section }) => section === element)) continue;
     if (element.querySelector(BLOCKS) || !element.textContent?.trim() && !element.querySelector(MEDIA)) {
       const heir = element.id && Array.from(element.children).find(child => !child.id && child.matches(BLOCKS) && (child.textContent?.trim() || child.querySelector(MEDIA)));
       unwrapInto(heir || element, element);
@@ -408,6 +465,7 @@ export function cleanPaste(root: HTMLElement, html: () => string[] = () => []): 
       element.removeAttribute(attribute.name);
     }
   }
+  linkNotes(footnotes);
   all(root, 'span').reverse().forEach(span => { if (!span.attributes.length) unwrap(span); });
   // A break beside a block is the space between two blocks.
   const beside = (rest: Element, side: 'previousSibling' | 'nextSibling'): boolean => {
@@ -457,12 +515,12 @@ export function importPaste(root: HTMLElement): { source: string; losses: PasteL
 }
 
 /** The pasted document as a slice, or null when there is nothing in it for the importer. */
-function pastedSlice(dom: Node, schema: Schema, report: (losses: PasteLoss[]) => void, html: () => string[]): Slice | null {
+function pastedSlice(dom: Node, schema: Schema, report: (losses: PasteLoss[]) => void, html: () => string[], labels: ReadonlySet<string>): Slice | null {
   const root = (dom.ownerDocument as Document).implementation.createHTMLDocument('').createElement('div');
   // Rows and cells copied without their table come in one that ProseMirror made.
   const table = dom.nodeType === 1 ? (dom as Element).closest('table') : null;
   root.innerHTML = table?.outerHTML ?? Array.from(dom.childNodes).map(node => (node as Element).outerHTML ?? (node.nodeType === 3 ? escapeText((node as Text).data) : '')).join('');
-  const opened = cleanPaste(root, html);
+  const opened = cleanPaste(root, html, labels);
   const { source, losses } = importPaste(root);
   losses.unshift(...new Set(opened));
   report(losses);
@@ -493,6 +551,18 @@ const stateOf = (editor: Editor): PasteState => (editor.storage as unknown as { 
 /** Whether the item at `depth` is a cell of a list table, whose rows are items too. */
 const isCell = ($pos: ResolvedPos, depth: number): boolean => depth > 4 && isListTable($pos.node(depth - 4).attrs.carve);
 
+/** The labels of the footnotes in `doc`, without those that the paste replaces. */
+function noteLabels(doc: ProseMirrorNode, replaced: Selection | null): Set<string> {
+  const labels = new Set<string>();
+  doc.descendants((node, pos) => {
+    if (replaced && pos >= replaced.from && pos + node.nodeSize <= replaced.to) return false;
+    const label = node.type.name === 'carveFootnoteRef' ? node.attrs.key : node.type.name === 'carveFootnote' ? node.attrs.carve?.key : null;
+    if (typeof label === 'string') labels.add(label);
+    return true;
+  });
+  return labels;
+}
+
 const PasteParser = Extension.create<PasteOptions>({
   name: 'pasteParser',
   // Behind the kit's own parser, which asks the next one and adapts its slice to a figure.
@@ -504,10 +574,13 @@ const PasteParser = Extension.create<PasteOptions>({
     const state = stateOf(this.editor);
     const fallback = SchemaParser.fromSchema(schema);
     let target: ResolvedPos | null = null;
+    /** Footnotes of the current paste. They go to the end of the document, as they would part the text at the caret. */
+    let notes: ProseMirrorNode[] = [];
     const parser = {
       parseSlice(dom: Node, options?: ParseOptions): Slice {
         state.parsed = true;
         target = null;
+        notes = [];
         // Plain text and a copy from a ProseMirror editor keep their whitespace; both are read as they are.
         if (options?.preserveWhitespace) {
           onPaste([]);
@@ -517,9 +590,12 @@ const PasteParser = Extension.create<PasteOptions>({
         const { doc, selection } = editor.state;
         const $target = target;
         const replaces = !state.dropping && !selection.empty && $target.pos === selection.from;
-        const slice = pastedSlice(dom, schema, onPaste, () => replaces ? [html(doc), html(docWithout(dom, $target))] : [html(doc)]);
+        const slice = pastedSlice(dom, schema, onPaste, () => replaces ? [html(doc), html(docWithout(dom, $target))] : [html(doc)], noteLabels(doc, replaces ? selection : null));
         state.rejected = slice === Slice.empty;
-        return slice ?? fallback.parseSlice(dom, options);
+        if (!slice) return fallback.parseSlice(dom, options);
+        const blocks: ProseMirrorNode[] = [];
+        slice.content.forEach(node => { (node.type.name === 'carveFootnote' ? notes : blocks).push(node); });
+        return notes.length ? new Slice(Fragment.from(blocks), 0, 0) : slice;
       },
     };
     const replacesLines = ($target: ResolvedPos): boolean => {
@@ -546,12 +622,18 @@ const PasteParser = Extension.create<PasteOptions>({
     const docWithout = (dom: Node, $target: ResolvedPos): ProseMirrorNode => {
       const copy = ((dom as Element).closest?.('table') ?? dom).cloneNode(true) as Element;
       all(copy, '[id]').forEach(element => element.removeAttribute('id'));
-      const slice = pastedSlice(copy, schema, () => {}, () => []) ?? Slice.empty;
+      const slice = pastedSlice(copy, schema, () => {}, () => [], new Set()) ?? Slice.empty;
       const tr = editor.state.tr.replaceSelection(openFor(Slice.maxOpen(slice.content), $target));
       // Applied, so that the kit repairs what a cell cannot hold.
       return editor.state.apply(tr.setMeta('paste', true)).doc;
     };
     return [new Plugin({
+      appendTransaction(transactions, _, { tr }) {
+        if (!notes.length || !transactions.some(done => done.docChanged && (done.getMeta('paste') || done.getMeta('uiEvent') === 'drop'))) return null;
+        tr.insert(tr.doc.content.size, notes);
+        notes = [];
+        return tr;
+      },
       props: {
         clipboardParser: parser as unknown as SchemaParser,
         transformPasted(slice) {
