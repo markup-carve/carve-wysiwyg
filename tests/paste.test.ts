@@ -434,6 +434,15 @@ describe('a copy from a browser', () => {
     expect(losses).toEqual([]);
   });
 
+  it.each([
+    ['a merged cell', '<tr><td colspan="2">a</td></tr>', false],
+    ['a cell beside one merged over rows', '<tr><td rowspan="2">a</td></tr><tr><td>b</td></tr>', false],
+    ['a cell below the end of one merged over rows', '<tr><td rowspan="2">a</td></tr><tr></tr><tr><td>b</td></tr>', true],
+    ['a cell merged over more rows than its part of the table has', '<thead><tr><td rowspan="3">a</td></tr></thead><tbody><tr><td>b</td></tr></tbody>', true],
+  ])('counts the columns of a table with %s', (_, rows, one) => {
+    expect(paste(`<table><colgroup><col style="width: 312.312px"></colgroup>${rows}</table>`).includes('widths=100')).toBe(one);
+  });
+
   it('reads a limited number of spanned columns', () => {
     expect(paste(table('<col span="1000" style="width: 50%;">'.repeat(50))).match(/50/g)?.length).toBeLessThan(1100);
   });
@@ -441,6 +450,7 @@ describe('a copy from a browser', () => {
   it.each([
     ['in pixels', '<col width="40"><col style="width: 60px;">', ''],
     ['of a free column without the width of the table', '<col style="width: 377.391px;"><col>', ''],
+    ['of the only column that is declared', '<col style="width: 312.312px">', ''],
     ['above the whole table', '<col style="width: 150%;"><col>', ''],
   ])('leaves out column widths %s', (_, columns, style) => {
     expect(paste(table(columns, style))).toBe('|= a |= b |\n| 1 | 2 |\n');

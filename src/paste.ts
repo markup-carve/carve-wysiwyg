@@ -318,6 +318,29 @@ function readTables(root: HTMLElement, suite: boolean): void {
   for (const table of all(root, 'table')) readWidths(table, suite);
 }
 
+/** The number of columns that the cells of a table take up. */
+function countColumns(table: HTMLElement): number {
+  let count = 0;
+  let part: Element | null = null;
+  // How many more rows each column is taken by a cell from above.
+  let taken: number[] = [];
+  for (const row of all(table, 'tr').filter(inner => inner.closest('table') === table)) {
+    // A cell ends with its part of the table.
+    if (row.parentElement !== part) taken = [];
+    part = row.parentElement;
+    let at = 0;
+    for (const cell of Array.from(row.children).filter(inner => inner.matches('td, th'))) {
+      const [columns, rows] = ['colspan', 'rowspan'].map(name => Number.parseInt(cell.getAttribute(name) ?? '', 10));
+      while (taken[at] > 0) at++;
+      // No rows are all that follow. HTML ends a cell at 1000 columns.
+      for (const end = at + Math.min(columns > 0 ? columns : 1, 1000); at < end; at++) taken[at] = rows === 0 ? Infinity : rows || 1;
+    }
+    count = Math.max(count, taken.length);
+    taken = taken.map(rows => rows - 1);
+  }
+  return count;
+}
+
 /**
  * Keep the column widths that are a share of the table. Chromium copies a percentage as the pixels it came to, mostly
  * with a fraction, which tells it from a width that the page or an office program gives in pixels.
@@ -338,7 +361,7 @@ function readWidths(table: HTMLElement, suite: boolean): void {
   if (!suite && shares.every(Number.isNaN) && pixels.some(width => width % 1 > 0)) {
     const whole = Number(/^(\d+(?:\.\d+)?)px$/.exec(styleOf(table, 'width'))?.[1] ?? NaN);
     // The width of the table also holds the gaps between its cells, so with a column left out a share is not exact.
-    const complete = !pixels.some(Number.isNaN);
+    const complete = columns.length === countColumns(table) && !pixels.some(Number.isNaN);
     const sum = complete ? pixels.reduce((total, width) => total + width, 0) : whole;
     let left = 100;
     shares = pixels.map(width => {
