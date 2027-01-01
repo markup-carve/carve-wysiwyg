@@ -85,13 +85,26 @@ describe('pasting a table with blocks in its cells', () => {
 });
 
 describe('content the source cannot hold', () => {
+  /** Opens a table whose last cell holds `breaks` line breaks. */
+  const openBroken = (source: string, breaks: number): void => {
+    open(source);
+    const lines = '{"type":"hardBreak"},{"type":"text","text":"c"}'.replace(/^/, ',').repeat(breaks);
+    editor.commands.setContent(JSON.parse(JSON.stringify(editor.getJSON()).replace('"text":" b"}', `"text":" b"}${lines}`)));
+  };
+
   it('is reported with the save', () => {
-    open('|= A |\n| *a* b |\n');
-    const doc = JSON.parse(JSON.stringify(editor.getJSON()).replace('"text":" b"', '"text":" b"}, {"type":"hardBreak"},{"type":"text","text":"c"'));
-    editor.commands.setContent(doc);
+    // A row takes spaces for its breaks where their continuation rows would add more than 10,000 empty cells.
+    openBroken(`|${' a |'.repeat(101)} *a* b |\n`, 100);
     const losses: SaveLoss[] = [];
     editorToCarve(editor, losses);
     expect(losses.map(({ code }) => code)).toContain('structure-unspellable');
+  });
+
+  it('is no line break in a cell, which saves as a continuation row', () => {
+    openBroken('|= A |\n| *a* b |\n', 1);
+    const losses: SaveLoss[] = [];
+    expect(editorToCarve(editor, losses)).toBe('|= A |\n| *a* b\\ |\n+ c |\n');
+    expect(losses).toEqual([]);
   });
 
   it('is not reported for a document that saves as shown', () => {
