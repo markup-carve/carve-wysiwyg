@@ -572,6 +572,9 @@ interface PasteState {
   parsed: boolean;
   rejected: boolean;
   dropping: boolean;
+  /** Whether the next change of the document is the paste. */
+  pending: boolean;
+  losses: PasteLoss[];
   /** Footnotes of the paste. They go to the end of the document, as they would part the text at the caret. */
   notes: ProseMirrorNode[];
 }
@@ -591,12 +594,32 @@ function inTable($pos: ResolvedPos): boolean {
   return false;
 }
 
+/** The label of a footnote, or the one that a reference leads to. */
+const labelOf = ({ type, attrs }: ProseMirrorNode): unknown => (type.name === 'carveFootnoteRef' ? attrs.key : type.name === 'carveFootnote' ? attrs.carve?.key : null);
+
+/** Whether `doc` has one of the `notes`, or a reference to one, as `type` says. */
+function hasLabel(doc: ProseMirrorNode, type: 'carveFootnote' | 'carveFootnoteRef', notes: ProseMirrorNode[]): boolean {
+  const labels = notes.map(labelOf);
+  let found = false;
+  doc.descendants(node => {
+    found ||= node.type.name === type && labels.includes(labelOf(node));
+    return !found;
+  });
+  return found;
+}
+
+/** Forgets the footnotes of a paste. Those that did not get into the document are reported. */
+function settleNotes(state: PasteState, kept: boolean, onPaste: PasteOptions['onPaste']): void {
+  if (state.notes.length && !kept) onPaste([...state.losses, 'the footnotes are left out']);
+  state.notes = [];
+}
+
 /** The labels of the footnotes in `doc`, without those that the paste replaces. */
 function noteLabels(doc: ProseMirrorNode, replaced: Selection | null): Set<string> {
   const labels = new Set<string>();
   doc.descendants((node, pos) => {
     if (replaced && pos >= replaced.from && pos + node.nodeSize <= replaced.to) return false;
-    const label = node.type.name === 'carveFootnoteRef' ? node.attrs.key : node.type.name === 'carveFootnote' ? node.attrs.carve?.key : null;
+    const label = labelOf(node);
     if (typeof label === 'string') labels.add(label);
     return true;
   });
@@ -609,21 +632,35 @@ const PasteParser = Extension.create<PasteOptions>({
   priority: 1,
   // Undo would take text that was typed right before the paste along with it.
   dispatchTransaction({ transaction, next }) {
-    next(transaction.getMeta('paste') ? closeHistory(transaction) : transaction);
-    if (transaction.docChanged) stateOf(this.editor).notes = [];
+    const state = stateOf(this.editor);
+    const { doc } = this.editor.state;
+    // Cells pasted into a table come without the `paste` mark.
+    const pasted = state.pending && transaction.docChanged;
+    if (pasted) state.pending = false;
+    next(pasted || transaction.getMeta('paste') ? closeHistory(transaction) : transaction);
+    if (pasted) settleNotes(state, this.editor.state.doc !== doc && hasLabel(this.editor.state.doc, 'carveFootnote', state.notes), this.options.onPaste);
   },
   addProseMirrorPlugins() {
     const { editor } = this;
     const { schema } = editor;
-    const { onPaste, html } = this.options;
+    const { html } = this.options;
     const state = stateOf(this.editor);
+    const onPaste = (losses: PasteLoss[]): void => {
+      state.losses = losses;
+      this.options.onPaste(losses);
+    };
     const fallback = SchemaParser.fromSchema(schema);
     let target: ResolvedPos | null = null;
     const parser = {
       parseSlice(dom: Node, options?: ParseOptions): Slice {
-        state.parsed = true;
+        state.parsed = state.pending = true;
         target = null;
         state.notes = [];
+        // A paste that changes nothing may end without a transaction, and the kit handles some before this file does.
+        queueMicrotask(() => {
+          state.parsed = state.rejected = state.pending = false;
+          settleNotes(state, false, onPaste);
+        });
         // Plain text and a copy from a ProseMirror editor keep their whitespace; both are read as they are.
         if (options?.preserveWhitespace) {
           onPaste([]);
@@ -634,7 +671,8 @@ const PasteParser = Extension.create<PasteOptions>({
         const $target = target;
         const replaces = !state.dropping && !selection.empty && $target.pos === selection.from;
         const slice = pastedSlice(dom, schema, onPaste, () => replaces ? [html(doc), html(docWithout(dom, $target))] : [html(doc)], {
-          labels: noteLabels(doc, replaces ? selection : null),
+          // Pasted cells go over those of the table, and the rest of the selection stays.
+          labels: noteLabels(doc, replaces && !inTable(selection.$head) ? selection : null),
           inTable: inTable($target),
         });
         state.rejected = slice === Slice.empty;
@@ -674,8 +712,9 @@ const PasteParser = Extension.create<PasteOptions>({
       return editor.state.apply(tr.setMeta('paste', true)).doc;
     };
     return [new Plugin({
-      appendTransaction(transactions, _, { tr }) {
-        if (!state.notes.length || !transactions.some(done => done.docChanged && (done.getMeta('paste') || done.getMeta('uiEvent') === 'drop'))) return null;
+      appendTransaction(transactions, _, { doc, tr }) {
+        if (!state.notes.length || !transactions.some(done => done.docChanged)) return null;
+        if (!hasLabel(doc, 'carveFootnoteRef', state.notes) || hasLabel(doc, 'carveFootnote', state.notes)) return null;
         return tr.insert(tr.doc.content.size, state.notes);
       },
       props: {
@@ -744,7 +783,7 @@ export const PasteImport = Extension.create<PasteOptions, PasteState>({
   // Ahead of every other handler, which would replace the selection with nothing.
   priority: 1000,
   addOptions: () => ({ onPaste: () => {}, html: () => '' }),
-  addStorage: (): PasteState => ({ parsed: false, rejected: false, dropping: false, notes: [] }),
+  addStorage: (): PasteState => ({ parsed: false, rejected: false, dropping: false, pending: false, losses: [], notes: [] }),
   addExtensions() {
     return [PasteParser.configure(this.options)];
   },
@@ -755,7 +794,10 @@ export const PasteImport = Extension.create<PasteOptions, PasteState>({
       const { parsed, rejected } = state;
       state.parsed = state.rejected = state.dropping = false;
       // Text pasted into code is not parsed.
-      if (!parsed) onPaste([]);
+      if (!parsed) {
+        state.notes = [];
+        onPaste([]);
+      }
       return rejected || parsed && !slice.size;
     };
     return [new Plugin({

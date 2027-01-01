@@ -2,6 +2,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Editor } from '@tiptap/core';
 import { Slice } from '@tiptap/pm/model';
+import { Plugin } from '@tiptap/pm/state';
+import { CellSelection } from '@tiptap/pm/tables';
 import { carveToHtmlRaw } from '../src/carve-import';
 import { carveToEditorDocument, createCarveEditor, editorToCarve, setCarveDocument } from '../src/editor';
 
@@ -20,6 +22,16 @@ function paste(html: string, source = '', behind = ''): string {
     editor.commands.setTextSelection(at);
   }
   editor.view.pasteHTML(html, new Event('paste') as ClipboardEvent);
+  return editorToCarve(editor);
+}
+
+/** The source after `html` is dropped at `at`. */
+function drop(html: string, at: number): string {
+  editor.view.posAtCoords = () => ({ pos: at, inside: -1, affinity: 1 });
+  const dataTransfer = new DataTransfer();
+  dataTransfer.setData('text/html', html);
+  const event = new Event('drop', { bubbles: true, cancelable: true });
+  editor.view.dom.dispatchEvent(Object.assign(event, { dataTransfer, clientX: 0, clientY: 0 }));
   return editorToCarve(editor);
 }
 
@@ -200,14 +212,6 @@ describe('content that is easily lost', () => {
 describe('a paste into the cell of a list table', () => {
   const TABLE = '::: list-table\n- - leftRight\n  - X\n- - Z\n  - Y\n:::\n';
   const cells = (source: string) => (carveToHtmlRaw(source).match(/<t[dh][ >]/g) ?? []).length;
-  const drop = (html: string, at: number) => {
-    editor.view.posAtCoords = () => ({ pos: at, inside: -1, affinity: 1 });
-    const dataTransfer = new DataTransfer();
-    dataTransfer.setData('text/html', html);
-    const event = new Event('drop', { bubbles: true, cancelable: true });
-    editor.view.dom.dispatchEvent(Object.assign(event, { dataTransfer, clientX: 0, clientY: 0 }));
-    return editorToCarve(editor);
-  };
 
   it.each([
     ['a list', '<ul><li>one</li><li>two</li></ul>', '- - left\n    - one\n    - two\n\n    Right\n  - X\n'],
@@ -493,6 +497,89 @@ describe('a copy from a browser', () => {
     view.dispatch = tr => { view.state.apply(tr); view.dispatch = dispatch; dispatch(tr); };
     view.pasteHTML(note(`${PAGE}#fn1`), new Event('paste') as ClipboardEvent);
     expect(editorToCarve(editor)).toBe('BA[^1].\n\n[^1]: Note.\n');
+  });
+
+  const inCell = `<table><tr><td>${note(`${PAGE}#fn1`).replace('<section', '</td><td>y</td></tr></table><section')}`;
+  const select = (from: string, to = from) => {
+    const at = (text: string): number => {
+      let found = -1;
+      editor.state.doc.descendants((node, pos) => { if (node.text === text) found = editor.state.doc.resolve(pos).before(-1); });
+      return found;
+    };
+    editor.view.dispatch(editor.state.tr.setSelection(CellSelection.create(editor.state.doc, at(from), at(to))));
+  };
+  const TABLE = '| B | c |\n| d | e |\n';
+  const LOST = 'the footnotes are left out';
+
+  it.each([
+    ['into a table', TABLE, '| A[^1]. | y |\n| d | e |\n\n[^1]: Note.\n', () => editor.commands.setTextSelection(4)],
+    ['over selected cells', TABLE, '| A[^1]. | y |\n| A[^1]. | y |\n\n[^1]: Note.\n', () => select('B', 'e')],
+    ['into a table with a footnote', 'x[^1]\n\n| B | c |\n\n[^1]: Own.\n', 'x[^1]\n\n| A[^1-2]. | c |\n\n[^1]: Own.\n\n[^1-2]: Note.\n', () => select('B')],
+  ])('keeps the note of a footnote in cells pasted %s, and undoes both without the text typed before', (_, source, expected, place) => {
+    paste('', source);
+    place();
+    if (editor.state.selection.empty) editor.view.dispatch(editor.state.tr.insertText('typed'));
+    const before = editor.getJSON();
+    editor.view.pasteHTML(inCell, new Event('paste') as ClipboardEvent);
+    expect(editorToCarve(editor)).toBe(expected);
+    expect(losses).toEqual([]);
+    editor.commands.undo();
+    expect(editor.getJSON()).toEqual(before);
+    editor.commands.redo();
+    expect(editorToCarve(editor)).toBe(expected);
+  });
+
+  it('gives a footnote a label of its own when a selection that ends in a table stays', () => {
+    paste('', 'x[^1]\n\n[^1]: Own.\n\n| B | c |\n');
+    let end = -1;
+    editor.state.doc.descendants((node, pos) => { if (node.text === 'B') end = pos + 1; });
+    editor.commands.setTextSelection({ from: 1, to: end });
+    editor.view.pasteHTML(inCell, new Event('paste') as ClipboardEvent);
+    expect(editorToCarve(editor)).toBe('x[^1]\n\n[^1]: Own.\n\n| A[^1-2]. | y |\n\n[^1-2]: Note.\n');
+  });
+
+  it('does not bring back a note that is deleted after a paste into a cell', () => {
+    expect(paste(note(`${PAGE}#fn1`), TABLE, 'B')).toBe('| BA[^1]. | c |\n| d | e |\n\n[^1]: Note.\n');
+    const { doc, tr } = editor.state;
+    doc.forEach((node, pos) => { if (node.type.name === 'carveFootnote') tr.delete(pos, pos + node.nodeSize); });
+    expect(tr.docChanged).toBe(true);
+    editor.view.dispatch(tr);
+    expect(editorToCarve(editor)).not.toContain('Note.');
+  });
+
+  it('reports the note of a footnote in a cell that does not fit the selected ones', () => {
+    paste('', TABLE);
+    select('B');
+    editor.view.pasteHTML(inCell.replace('<tr>', '<tr><td>x</td>'), new Event('paste') as ClipboardEvent);
+    expect(editorToCarve(editor)).toBe('| x | c |\n| d | e |\n');
+    expect(losses).toEqual([LOST]);
+  });
+
+  it.each([
+    ['refuses', () => editor.registerPlugin(new Plugin({ filterTransaction: tr => !tr.docChanged || tr.getMeta('later') }))],
+    ['takes without a change', () => editor.registerPlugin(new Plugin({ props: { handlePaste: () => true } }))],
+  ])('reports the note of a footnote in a paste that a plugin %s, and keeps it out of later changes', async (_, register) => {
+    paste('', 'B\n');
+    register();
+    editor.view.pasteHTML(note(`${PAGE}#fn1`), new Event('paste') as ClipboardEvent);
+    await Promise.resolve();
+    expect(losses).toEqual([LOST]);
+    editor.view.dispatch(editor.state.tr.insertText('x', 1).setMeta('later', true));
+    expect(editorToCarve(editor)).toBe('xB\n');
+  });
+
+  it.each([
+    ['a paragraph', 'c\n', 'BA[^1].c\n\n[^1]: Note.\n'],
+    ['a list table', '::: list-table\n- - c\n  - - X\n:::\n', '::: list-table\n- - BA[^1].c\n  - - X\n:::\n\n[^1]: Note.\n'],
+  ])('undoes a footnote dropped into %s without the text typed before', (_, source, expected) => {
+    paste('', source);
+    editor.state.doc.descendants((node, pos) => { if (node.text === 'c') editor.commands.setTextSelection(pos); });
+    editor.view.dispatch(editor.state.tr.insertText('B'));
+    const before = editor.getJSON();
+    drop(note(`${PAGE}#fn1`), editor.state.selection.from);
+    expect(editorToCarve(editor)).toBe(expected);
+    editor.commands.undo();
+    expect(editor.getJSON()).toEqual(before);
   });
 
   it('keeps a reference without its note as a link', () => {
