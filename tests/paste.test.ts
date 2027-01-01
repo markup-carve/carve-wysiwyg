@@ -445,6 +445,50 @@ describe('a copy from a browser', () => {
     expect(losses).toEqual([loss]);
   });
 
+  const PAGE = 'https://x.test/page';
+  const github = `<p style="${COMPUTED}">A<sup><a href="${PAGE}#user-content-fn-1" id="user-content-fnref-1" data-footnote-ref="" aria-describedby="footnote-label">1</a></sup> and<sup><a href="${PAGE}#user-content-fn-1" id="user-content-fnref-1-2" data-footnote-ref="">1</a></sup>, b<sup><a href="${PAGE}#user-content-fn-x" id="user-content-fnref-x" data-footnote-ref="">2</a></sup>.</p>`
+    + `<section data-footnotes="" class="footnotes" style="${COMPUTED}"><h2 id="footnote-label" class="sr-only">Footnotes</h2><ol><li id="user-content-fn-1"><p>One.</p><p>More. <a href="${PAGE}#user-content-fnref-1" data-footnote-backref="" class="data-footnote-backref">↩</a> <a href="${PAGE}#user-content-fnref-1-2" data-footnote-backref="" class="data-footnote-backref">↩<sup>2</sup></a></p></li><li id="user-content-fn-x"><p>Two <b>x</b>. <a href="${PAGE}#user-content-fnref-x" data-footnote-backref="">↩</a></p></li></ol></section>`;
+  const note = (href: string, attributes = 'role="doc-noteref"', item = 'id="fn1"') => `<p>A<a href="${href}" ${attributes}><sup>1</sup></a>.</p><section role="doc-endnotes"><hr><ol><li ${item}><p>Note.<a href="${PAGE}#fnref1" role="doc-backlink">↩︎</a></p></li></ol></section>`;
+
+  it.each([
+    ['from GitHub', github, '', 'A[^1] and[^1], b[^x].\n\n[^1]: One.\n\n  More.\n\n[^x]: Two *x*.\n'],
+    ['from Carve or Pandoc', note(`${PAGE}#fn1`), '', 'A[^1].\n\n[^1]: Note.\n'],
+    ['with a link inside the page', note('#fn1'), '', 'A[^1].\n\n[^1]: Note.\n'],
+    ['with an encoded address', note(`${PAGE}#fn%C3%A4`, 'class="footnote-ref"', 'id="fnä"'), '', 'A[^ä].\n\n[^ä]: Note.\n'],
+    ['whose label is taken', note(`${PAGE}#fn1`), 'B[^1] c\n\n[^1]: Own.\n', 'B[^1] cA[^1-2].\n\n[^1]: Own.\n\n[^1-2]: Note.\n'],
+  ])('keeps a footnote %s', (_, html, source, expected) => {
+    expect(paste(html, source, source && ' c')).toBe(expected);
+    expect(losses).toEqual([]);
+  });
+
+  it('keeps the label of a footnote that the paste replaces', () => {
+    paste('<p>x</p>', 'B[^1]\n\n[^1]: Own.\n');
+    setCarveDocument(editor, carveToEditorDocument('B[^1]\n\n[^1]: Own.\n'));
+    editor.commands.selectAll();
+    editor.view.pasteHTML(note(`${PAGE}#fn1`), new Event('paste') as ClipboardEvent);
+    expect(editorToCarve(editor)).toBe('A[^1].\n\n[^1]: Note.\n');
+  });
+
+  it.each([
+    ['inside a paragraph', 'B c\n', 'B', 'BA[^1]. c\n\n[^1]: Note.\n'],
+    ['in a table cell', '|= a |\n| B |\n', 'B', '|= a |\n| BA[^1]. |\n\n[^1]: Note.\n'],
+    ['in a list', '- B\n- z\n', 'B', '- BA[^1].\n- z\n\n[^1]: Note.\n'],
+  ])('puts the note of a footnote %s at the end, and undoes both at once', (_, source, behind, expected) => {
+    expect(paste(note(`${PAGE}#fn1`), source, behind)).toBe(expected);
+    editor.commands.undo();
+    expect(editorToCarve(editor)).toBe(source);
+    editor.commands.redo();
+    expect(editorToCarve(editor)).toBe(expected);
+  });
+
+  it('keeps a reference without its note as a link', () => {
+    expect(paste(`<p>A<sup><a href="${PAGE}#fn-1" data-footnote-ref="">1</a></sup>.</p>`)).toBe(`A{^[1](${PAGE}#fn-1)^}.\n`);
+  });
+
+  it('keeps notes without a reference as a list', () => {
+    expect(paste('<section class="footnotes"><ol><li id="fn1"><p>Note.</p></li></ol></section>')).toBe('. Note.\n');
+  });
+
   it('puts code alone into the text at the caret', () => {
     expect(paste(span('monospace', 'x'), 'Use  now\n', 'Use ')).toBe('Use `x` now\n');
   });
