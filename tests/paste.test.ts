@@ -413,6 +413,9 @@ describe('a copy from a browser', () => {
   it.each([
     ['breaks', 'one<br>  two<br><br>three<br>', 'one\n  two\n\nthree'],
     ['spans drawn as blocks', '<code><span style="display: block;">one</span><span style="display: block;">  <b>two</b></span><span style="display: block;"><br></span><span style="display: block;">three</span></code>', 'one\n  two\n\nthree'],
+    ['line feeds between spans drawn as blocks', '<span style="display:block">one</span>\n<span style="display:block">  two</span>\n\n<span style="display:block">three</span>\n', 'one\n  two\n\nthree'],
+    ['line feeds in spans between blocks', '<div>one</div><span>\n</span><div>  two</div><div>\n</div><div>three</div>', 'one\n  two\n\nthree'],
+    ['a break between blocks', '<div>one</div><div>  two</div><br><div>three</div>', 'one\n  two\n\nthree'],
     ['inline spans', '<code><span style="display: inline;">one</span><span> two</span></code>', 'one two'],
   ])('keeps the lines of code with %s', (_, html, expected) => {
     expect(paste(`<p>x</p><pre style="${COMPUTED}">${html}</pre>`)).toBe(`x\n\n\`\`\`\n${expected}\n\`\`\`\n`);

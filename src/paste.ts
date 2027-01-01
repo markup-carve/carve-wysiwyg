@@ -244,11 +244,14 @@ function readCode(root: HTMLElement): void {
   // Highlighters also draw each line as a span.
   const isLine = (node: Node): boolean => /^(DIV|P)$/.test(node.nodeName) || node.nodeName === 'SPAN' && styleOf(node as Element, 'display') === 'block';
   for (const code of all(root, 'pre')) {
+    const lines = all(code, '*').filter(isLine).reverse();
+    // The source of the page may have a line feed between two lines. A <br> there, or a line of its own, is a blank line.
+    const ended = new Set(lines.filter(({ nextSibling }) => nextSibling?.textContent?.startsWith('\n') && !isLine(nextSibling)));
     all(code, 'br').forEach(rest => rest.replaceWith('\n'));
-    for (const line of all(code, '*').filter(isLine).reverse()) {
+    for (const line of lines) {
       const before = line.previousSibling;
       if (before?.textContent && !isLine(before) && !before.textContent.endsWith('\n')) line.before('\n');
-      if (line.nextSibling && !line.textContent?.endsWith('\n')) line.append('\n');
+      if (line.nextSibling && !ended.has(line) && !line.textContent?.endsWith('\n')) line.append('\n');
       unwrap(line);
     }
   }
