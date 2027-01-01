@@ -11,10 +11,10 @@ HTML previews. No installation or account is required.
 
 It is built from the markup-carve org's own assets:
 
-- **carve-js** (`@markup-carve/carve`, Carve 0.2.3) is the reference
+- **carve-js** (`@markup-carve/carve`, Carve 0.2.5) is the reference
   parser/renderer and writer. It parses the document the editor loads, writes
   the edited tree back to Carve, and renders the preview pane.
-- **carve-grammars** (a commit after 0.2.9) supplies the Carve 0.2 Tiptap editor kit (`./tiptap`), the
+- **carve-grammars** (0.2.11) supplies the Carve 0.2 Tiptap editor kit (`./tiptap`), the
   Carve, CSV and TSV highlighters and the diff styles; see
   [round-trip behavior](docs/round-trip.md).
 
@@ -53,8 +53,9 @@ in its cells becomes a list table (`::: list-table`), shown and edited as a
 table. Anything in the editor that Carve source cannot hold is listed under
 **Validation** as "Not saved as shown".
 Text pasted from Word, Google Docs, LibreOffice or a web page goes through the
-engine's HTML importer, so lists, checkboxes, captions, cell alignment and image
-sizes are kept. Colors, fonts, classes and page layout are left out, and so are ids
+engine's HTML importer, so lists, checkboxes, captions, footnotes, cell alignment,
+column widths in percent and image sizes are kept. The first row of a spreadsheet
+copy becomes the header row. Colors, fonts, classes and page layout are left out, and so are ids
 that no link in the pasted text leads to. Content that
 Carve has no form for, such as a video, is listed as "Not pasted as shown".
 Single fenced code blocks are available directly from the **Code block** toolbar

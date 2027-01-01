@@ -2,17 +2,22 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Editor } from '@tiptap/core';
 import { Slice } from '@tiptap/pm/model';
+import { Plugin } from '@tiptap/pm/state';
+import { CellSelection } from '@tiptap/pm/tables';
 import { carveToHtmlRaw } from '../src/carve-import';
 import { carveToEditorDocument, createCarveEditor, editorToCarve, setCarveDocument } from '../src/editor';
+import { cleanPaste } from '../src/paste';
 
 let editor: Editor;
 let losses: string[];
+let reports: number;
 afterEach(() => editor.destroy());
 
 /** The source after `html` is pasted into `source`, behind the text `behind`. */
 function paste(html: string, source = '', behind = ''): string {
   losses = [];
-  editor = createCarveEditor({ element: document.createElement('div'), onPaste: found => { losses = found; } });
+  reports = 0;
+  editor = createCarveEditor({ element: document.createElement('div'), onPaste: found => { losses = found; reports++; } });
   setCarveDocument(editor, carveToEditorDocument(source));
   if (behind) {
     let at = -1;
@@ -20,6 +25,16 @@ function paste(html: string, source = '', behind = ''): string {
     editor.commands.setTextSelection(at);
   }
   editor.view.pasteHTML(html, new Event('paste') as ClipboardEvent);
+  return editorToCarve(editor);
+}
+
+/** The source after `html` is dropped at `at`. */
+function drop(html: string, at: number): string {
+  editor.view.posAtCoords = () => ({ pos: at, inside: -1, affinity: 1 });
+  const dataTransfer = new DataTransfer();
+  dataTransfer.setData('text/html', html);
+  const event = new Event('drop', { bubbles: true, cancelable: true });
+  editor.view.dom.dispatchEvent(Object.assign(event, { dataTransfer, clientX: 0, clientY: 0 }));
   return editorToCarve(editor);
 }
 
@@ -200,14 +215,6 @@ describe('content that is easily lost', () => {
 describe('a paste into the cell of a list table', () => {
   const TABLE = '::: list-table\n- - leftRight\n  - X\n- - Z\n  - Y\n:::\n';
   const cells = (source: string) => (carveToHtmlRaw(source).match(/<t[dh][ >]/g) ?? []).length;
-  const drop = (html: string, at: number) => {
-    editor.view.posAtCoords = () => ({ pos: at, inside: -1, affinity: 1 });
-    const dataTransfer = new DataTransfer();
-    dataTransfer.setData('text/html', html);
-    const event = new Event('drop', { bubbles: true, cancelable: true });
-    editor.view.dom.dispatchEvent(Object.assign(event, { dataTransfer, clientX: 0, clientY: 0 }));
-    return editorToCarve(editor);
-  };
 
   it.each([
     ['a list', '<ul><li>one</li><li>two</li></ul>', '- - left\n    - one\n    - two\n\n    Right\n  - X\n'],
@@ -387,5 +394,312 @@ describe('buttons beside code', () => {
     ['a button in a row with a control', '<pre>x</pre><button>Run</button><button title="Copy">C</button>', '```\nx\n```\n'],
   ])('%s', (_, html, expected) => {
     expect(paste(html)).toBe(expected);
+  });
+});
+
+/** The style that Chromium writes into the first element of a copy. */
+const COMPUTED = 'color: rgb(0, 0, 0); font-size: medium; font-style: normal; font-weight: 400; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; white-space: normal; widows: 2; word-spacing: 0px; text-decoration-thickness: initial;';
+
+describe('a copy from a browser', () => {
+  const span = (font: string, text: string, style = ' display: inline !important; float: none;') => `<span style="${COMPUTED} font-family: ${font};${style}">${text}</span>`;
+
+  it.each([
+    ['a paragraph that is only code', span('ui-monospace, Menlo, monospace', 'npm ci'), '`npm ci`\n'],
+    ['code in a font without the generic name', span('Consolas, &quot;Courier New&quot;', 'npm ci'), '`npm ci`\n'],
+    ['words in another font', span('Arial', 'npm ci'), 'npm ci\n'],
+    ['a monospaced span that a page wrote', span('monospace', 'npm ci', ''), 'npm ci\n'],
+    ['code beside code', `<code style="${COMPUTED}">a</code>${span('Arial', '<span> </span>')}<code style="${COMPUTED}">b</code>`, '`a` `b`\n'],
+  ])('%s', (_, html, expected) => {
+    expect(paste(html)).toBe(expected);
+  });
+
+  it.each([
+    ['breaks', 'one<br>  two<br><br>three<br>', 'one\n  two\n\nthree'],
+    ['spans drawn as blocks', '<code><span style="display: block;">one</span><span style="display: block;">  <b>two</b></span><span style="display: block;"><br></span><span style="display: block;">three</span></code>', 'one\n  two\n\nthree'],
+    ['line feeds between spans drawn as blocks', '<span style="display:block">one</span>\n<span style="display:block">  two</span>\n\n<span style="display:block">three</span>\n', 'one\n  two\n\nthree'],
+    ['line feeds in spans between blocks', '<div>one</div><span>\n</span><div>  two</div><div>\n</div><div>three</div>', 'one\n  two\n\nthree'],
+    ['a break between blocks', '<div>one</div><div>  two</div><br><div>three</div>', 'one\n  two\n\nthree'],
+    ['inline spans', '<code><span style="display: inline;">one</span><span> two</span></code>', 'one two'],
+  ])('keeps the lines of code with %s', (_, html, expected) => {
+    expect(paste(`<p>x</p><pre style="${COMPUTED}">${html}</pre>`)).toBe(`x\n\n\`\`\`\n${expected}\n\`\`\`\n`);
+  });
+
+  const table = (columns: string, style = '', rows = '<tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr>') =>
+    `<table style="${COMPUTED}${style}"><colgroup>${columns}</colgroup><tbody>${rows}</tbody></table>`;
+
+  it.each([
+    ['percentages', '<col width="40%"><col style="width: 60%;">', '', '{widths=40,60}'],
+    ['one for several columns', '<col span="2" style="width: 50%;">', '', '{widths=50,50}'],
+    ['the pixels of percentages', '<col style="width: 314.5px;"><col style="width: 943.5px;">', ' width: 1264px;', '{widths=25,75}'],
+    ['the pixels of a percentage beside a free column', '<col style="width: 377.391px;"><col>', ' width: 1264px;', '{widths=30}'],
+    ['in several groups', '<col width="40%"></colgroup><colgroup><col width="60%">', '', '{widths=40,60}'],
+    ['the pixels in several groups', '<col style="width: 314.5px;"></colgroup><colgroup><col style="width: 943.5px;">', '', '{widths=25,75}'],
+    ['of a group without columns', '<col width="40%"></colgroup><colgroup style="width: 60%">', '', '{widths=40,60}'],
+    ['in front of a group that spans the rest', '<col width="40%"></colgroup><colgroup span="2"></colgroup><colgroup><col width="30%">', '', '{widths=40}'],
+    ['of more columns than the table has', '<col width="40%"><col width="60%"><col width="10%">', '', '{widths=40,60}'],
+    ['the pixels of more columns than the table has', '<col style="width: 314.5px;"><col style="width: 943.5px;"><col><col style="width: 10.5px;">', '', '{widths=25,75}'],
+  ])('keeps column widths: %s', (_, columns, style, expected) => {
+    expect(paste(table(columns, style))).toBe(`${expected}\n|= a |= b |\n| 1 | 2 |\n`);
+    expect(losses).toEqual([]);
+  });
+
+  it.each([
+    ['a merged cell', '<tr><td colspan="2">a</td></tr>', false],
+    ['a cell beside one merged over rows', '<tr><td rowspan="2">a</td></tr><tr><td>b</td></tr>', false],
+    ['a cell below the end of one merged over rows', '<tr><td rowspan="2">a</td></tr><tr></tr><tr><td>b</td></tr>', true],
+    ['a cell merged over more rows than its part of the table has', '<thead><tr><td rowspan="3">a</td></tr></thead><tbody><tr><td>b</td></tr></tbody>', true],
+  ])('counts the columns of a table with %s', (_, rows, one) => {
+    expect(paste(`<table><colgroup><col style="width: 312.312px"></colgroup>${rows}</table>`).includes('widths=100')).toBe(one);
+  });
+
+  it('counts no more columns than the importer takes', () => {
+    const root = document.createElement('div');
+    root.innerHTML = `<table><colgroup><col width="40%"></colgroup>${'<tr><td rowspan="0" colspan="1000">a</td></tr>'.repeat(2000)}</table>`;
+    const start = performance.now();
+    cleanPaste(root);
+    expect(performance.now() - start).toBeLessThan(3000);
+  }, 120_000);
+
+  it('reads a limited number of spanned columns', () => {
+    expect(paste(table('<col span="1000" style="width: 50%;">'.repeat(50))).match(/50/g)?.length).toBeLessThan(1100);
+  });
+
+  it.each([
+    ['in pixels', '<col width="40"><col style="width: 60px;">', ''],
+    ['of a free column without the width of the table', '<col style="width: 377.391px;"><col>', ''],
+    ['of the only column that is declared', '<col style="width: 312.312px">', ''],
+    ['above the whole table', '<col style="width: 150%;"><col>', ''],
+  ])('leaves out column widths %s', (_, columns, style) => {
+    expect(paste(table(columns, style))).toBe('|= a |= b |\n| 1 | 2 |\n');
+    expect(losses).toEqual([]);
+  });
+
+  it.each([
+    ['behind a free column', table('<col><col style="width: 30%;">'), 'the column widths are left out, as a column in front has none'],
+    ['behind a group without one', table('<col></colgroup><colgroup><col style="width: 30%;">'), 'the column widths are left out, as a column in front has none'],
+    ['of a table with blocks in its cells', table('<col width="40%"><col width="60%">', '', '<tr><td><ul><li>1</li></ul></td><td>2</td></tr>'),
+      'the column widths of a table with blocks in its cells are left out'],
+  ])('reports column widths %s', (_, html, loss) => {
+    expect(paste(html)).not.toContain('widths');
+    expect(losses).toEqual([loss]);
+  });
+
+  const PAGE = 'https://x.test/page';
+  const github = `<p style="${COMPUTED}">A<sup><a href="${PAGE}#user-content-fn-1" id="user-content-fnref-1" data-footnote-ref="" aria-describedby="footnote-label">1</a></sup> and<sup><a href="${PAGE}#user-content-fn-1" id="user-content-fnref-1-2" data-footnote-ref="">1</a></sup>, b<sup><a href="${PAGE}#user-content-fn-x" id="user-content-fnref-x" data-footnote-ref="">2</a></sup>.</p>`
+    + `<section data-footnotes="" class="footnotes" style="${COMPUTED}"><h2 id="footnote-label" class="sr-only">Footnotes</h2><ol><li id="user-content-fn-1"><p>One.</p><p>More. <a href="${PAGE}#user-content-fnref-1" data-footnote-backref="" class="data-footnote-backref">↩</a> <a href="${PAGE}#user-content-fnref-1-2" data-footnote-backref="" class="data-footnote-backref">↩<sup>2</sup></a></p></li><li id="user-content-fn-x"><p>Two <b>x</b>. <a href="${PAGE}#user-content-fnref-x" data-footnote-backref="">↩</a></p></li></ol></section>`;
+  const note = (href: string, attributes = 'role="doc-noteref"', item = 'id="fn1"') => `<p>A<a href="${href}" ${attributes}><sup>1</sup></a>.</p><section role="doc-endnotes"><hr><ol><li ${item}><p>Note.<a href="${PAGE}#fnref1" role="doc-backlink">↩︎</a></p></li></ol></section>`;
+
+  it.each([
+    ['from GitHub', github, '', 'A[^1] and[^1], b[^x].\n\n[^1]: One.\n\n  More.\n\n[^x]: Two *x*.\n'],
+    ['from Carve or Pandoc', note(`${PAGE}#fn1`), '', 'A[^1].\n\n[^1]: Note.\n'],
+    ['with a link inside the page', note('#fn1'), '', 'A[^1].\n\n[^1]: Note.\n'],
+    ['with an encoded address', note(`${PAGE}#fn%C3%A4`, 'class="footnote-ref"', 'id="fnä"'), '', 'A[^ä].\n\n[^ä]: Note.\n'],
+    ['whose label is taken', note(`${PAGE}#fn1`), 'B[^1] c\n\n[^1]: Own.\n', 'B[^1] cA[^1-2].\n\n[^1]: Own.\n\n[^1-2]: Note.\n'],
+  ])('keeps a footnote %s', (_, html, source, expected) => {
+    expect(paste(html, source, source && ' c')).toBe(expected);
+    expect(losses).toEqual([]);
+  });
+
+  it('keeps the label of a footnote that the paste replaces', () => {
+    paste('<p>x</p>', 'B[^1]\n\n[^1]: Own.\n');
+    setCarveDocument(editor, carveToEditorDocument('B[^1]\n\n[^1]: Own.\n'));
+    editor.commands.selectAll();
+    editor.view.pasteHTML(note(`${PAGE}#fn1`), new Event('paste') as ClipboardEvent);
+    expect(editorToCarve(editor)).toBe('A[^1].\n\n[^1]: Note.\n');
+  });
+
+  it.each([
+    ['inside a paragraph', 'B c\n', 'B', 'BA[^1]. c\n\n[^1]: Note.\n'],
+    ['in a table cell', '|= a |\n| B |\n', 'B', '|= a |\n| BA[^1]. |\n\n[^1]: Note.\n'],
+    ['in a list', '- B\n- z\n', 'B', '- BA[^1].\n- z\n\n[^1]: Note.\n'],
+  ])('puts the note of a footnote %s at the end, and undoes both at once', (_, source, behind, expected) => {
+    expect(paste(note(`${PAGE}#fn1`), source, behind)).toBe(expected);
+    editor.commands.undo();
+    expect(editorToCarve(editor)).toBe(source);
+    editor.commands.redo();
+    expect(editorToCarve(editor)).toBe(expected);
+  });
+
+  it('keeps the note of a footnote when the paste is applied on trial first', () => {
+    paste('', 'B\n');
+    editor.commands.setTextSelection(2);
+    const { view } = editor;
+    const dispatch = view.dispatch.bind(view);
+    view.dispatch = tr => { view.state.apply(tr); view.dispatch = dispatch; dispatch(tr); };
+    view.pasteHTML(note(`${PAGE}#fn1`), new Event('paste') as ClipboardEvent);
+    expect(editorToCarve(editor)).toBe('BA[^1].\n\n[^1]: Note.\n');
+  });
+
+  const inCell = `<table><tr><td>${note(`${PAGE}#fn1`).replace('<section', '</td><td>y</td></tr></table><section')}`;
+  const select = (from: string, to = from) => {
+    const at = (text: string): number => {
+      let found = -1;
+      editor.state.doc.descendants((node, pos) => { if (node.text === text) found = editor.state.doc.resolve(pos).before(-1); });
+      return found;
+    };
+    editor.view.dispatch(editor.state.tr.setSelection(CellSelection.create(editor.state.doc, at(from), at(to))));
+  };
+  const TABLE = '| B | c |\n| d | e |\n';
+  const LOST = 'the footnotes are left out';
+
+  it.each([
+    ['into a table', TABLE, '| A[^1]. | y |\n| d | e |\n\n[^1]: Note.\n', () => editor.commands.setTextSelection(4)],
+    ['over selected cells', TABLE, '| A[^1]. | y |\n| A[^1]. | y |\n\n[^1]: Note.\n', () => select('B', 'e')],
+    ['into a table with a footnote', 'x[^1]\n\n| B | c |\n\n[^1]: Own.\n', 'x[^1]\n\n| A[^1-2]. | c |\n\n[^1]: Own.\n\n[^1-2]: Note.\n', () => select('B')],
+  ])('keeps the note of a footnote in cells pasted %s, and undoes both without the text typed before', (_, source, expected, place) => {
+    paste('', source);
+    place();
+    if (editor.state.selection.empty) editor.view.dispatch(editor.state.tr.insertText('typed'));
+    const before = editor.getJSON();
+    editor.view.pasteHTML(inCell, new Event('paste') as ClipboardEvent);
+    expect(editorToCarve(editor)).toBe(expected);
+    expect(losses).toEqual([]);
+    editor.commands.undo();
+    expect(editor.getJSON()).toEqual(before);
+    editor.commands.redo();
+    expect(editorToCarve(editor)).toBe(expected);
+  });
+
+  it.each([
+    ['gives a footnote a label of its own when a selection that ends in a table stays', inCell, 'x[^1]\n\n[^1]: Own.\n\n| A[^1-2]. | y |\n\n[^1-2]: Note.\n'],
+    ['keeps the label of a footnote that replaces a selection that ends in a table', note(`${PAGE}#fn1`), 'A[^1].\n\n| c |\n\n[^1]: Note.\n'],
+  ])('%s', (_, html, expected) => {
+    paste('', 'x[^1]\n\n[^1]: Own.\n\n| B | c |\n');
+    let end = -1;
+    editor.state.doc.descendants((node, pos) => { if (node.text === 'B') end = pos + 1; });
+    editor.commands.setTextSelection({ from: 1, to: end });
+    editor.view.pasteHTML(html, new Event('paste') as ClipboardEvent);
+    expect(editorToCarve(editor)).toBe(expected);
+  });
+
+  it('reports the losses of cells with a footnote once', () => {
+    paste('', '| B | c |\n');
+    select('B');
+    reports = 0;
+    editor.view.pasteHTML(inCell.replace('<td>y', '<td>y<video src="v.mp4"></video>'), new Event('paste') as ClipboardEvent);
+    expect(reports).toBe(1);
+    expect(losses).toEqual(['video has no form in Carve and is left out']);
+  });
+
+  it('keeps only the notes whose reference stays when some of the cells do not fit', () => {
+    const ref = (id: string) => `<a href="#fn${id}" role="doc-noteref">${id}</a>`;
+    const notes = `<section role="doc-endnotes"><ol><li id="fn1"><p>One${ref('3')}.</p></li><li id="fn2"><p>Two${ref('4')}.</p></li><li id="fn3"><p>Three${ref('1')}.</p></li><li id="fn4"><p>Four.</p></li></ol></section>`;
+    paste('', TABLE);
+    select('B');
+    editor.view.pasteHTML(`<table><tr><td>A${ref('1')}</td><td>C${ref('2')}</td></tr></table>${notes}`, new Event('paste') as ClipboardEvent);
+    expect(editorToCarve(editor)).toBe('| A[^1] | c |\n| d | e |\n\n[^1]: One[^3].\n\n[^3]: Three[^1].\n');
+    expect(losses).toEqual(['some of the footnotes are left out']);
+  });
+
+  it('does not bring back a note that is deleted after a paste into a cell', () => {
+    expect(paste(note(`${PAGE}#fn1`), TABLE, 'B')).toBe('| BA[^1]. | c |\n| d | e |\n\n[^1]: Note.\n');
+    const { doc, tr } = editor.state;
+    doc.forEach((node, pos) => { if (node.type.name === 'carveFootnote') tr.delete(pos, pos + node.nodeSize); });
+    expect(tr.docChanged).toBe(true);
+    editor.view.dispatch(tr);
+    expect(editorToCarve(editor)).not.toContain('Note.');
+  });
+
+  it('reports the note of a footnote in a cell that does not fit the selected ones', () => {
+    paste('', TABLE);
+    select('B');
+    editor.view.pasteHTML(inCell.replace('<tr>', '<tr><td>x</td>'), new Event('paste') as ClipboardEvent);
+    expect(editorToCarve(editor)).toBe('| x | c |\n| d | e |\n');
+    expect(losses).toEqual([LOST]);
+  });
+
+  it.each([
+    ['refuses', () => editor.registerPlugin(new Plugin({ filterTransaction: tr => !tr.docChanged || tr.getMeta('later') }))],
+    ['takes without a change', () => editor.registerPlugin(new Plugin({ props: { handlePaste: () => true } }))],
+  ])('reports the note of a footnote in a paste that a plugin %s, and keeps it out of later changes', async (_, register) => {
+    paste('', 'B\n');
+    register();
+    editor.view.pasteHTML(note(`${PAGE}#fn1`), new Event('paste') as ClipboardEvent);
+    await Promise.resolve();
+    expect(losses).toEqual([LOST]);
+    editor.view.dispatch(editor.state.tr.insertText('x', 1).setMeta('later', true));
+    expect(editorToCarve(editor)).toBe('xB\n');
+  });
+
+  it.each([
+    ['a paragraph', 'c\n', 'BA[^1].c\n\n[^1]: Note.\n'],
+    ['a list table', '::: list-table\n- - c\n  - - X\n:::\n', '::: list-table\n- - BA[^1].c\n  - - X\n:::\n\n[^1]: Note.\n'],
+  ])('undoes a footnote dropped into %s without the text typed before', (_, source, expected) => {
+    paste('', source);
+    editor.state.doc.descendants((node, pos) => { if (node.text === 'c') editor.commands.setTextSelection(pos); });
+    editor.view.dispatch(editor.state.tr.insertText('B'));
+    const before = editor.getJSON();
+    drop(note(`${PAGE}#fn1`), editor.state.selection.from);
+    expect(editorToCarve(editor)).toBe(expected);
+    editor.commands.undo();
+    expect(editor.getJSON()).toEqual(before);
+  });
+
+  it('keeps a reference without its note as a link', () => {
+    expect(paste(`<p>A<sup><a href="${PAGE}#fn-1" data-footnote-ref="">1</a></sup>.</p>`)).toBe(`A{^[1](${PAGE}#fn-1)^}.\n`);
+  });
+
+  it('keeps notes without a reference as a list', () => {
+    expect(paste('<section class="footnotes"><ol><li id="fn1"><p>Note.</p></li></ol></section>')).toBe('. Note.\n');
+  });
+
+  it('keeps the note of a reference in code as a list', () => {
+    expect(paste('<pre>a<a href="#fn1" role="doc-noteref">1</a></pre><section role="doc-endnotes"><ol><li id="fn1"><p>Note.</p></li></ol></section>')).toBe('```\na1\n```\n\n.{#fn1} Note.\n');
+    expect(losses).toEqual([]);
+  });
+
+  it('puts code alone into the text at the caret', () => {
+    expect(paste(span('monospace', 'x'), 'Use  now\n', 'Use ')).toBe('Use `x` now\n');
+  });
+});
+
+describe('a copy from a spreadsheet', () => {
+  const rows = (head = '<td>Name</td><td>Count</td>') => `<tr>${head}</tr><tr><td>Ada</td><td align="right">3</td></tr>`;
+  const sheets = (body: string) => `<meta charset="utf-8"><google-sheets-html-origin><table data-sheets-root="1"><colgroup><col width="100"><col width="100"></colgroup><tbody>${body}</tbody></table></google-sheets-html-origin>`;
+  const excel = (body: string) => `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta http-equiv=Content-Type content="text/html; charset=utf-8"><meta name=ProgId content=Excel.Sheet><meta name=Generator content="Microsoft Excel 15"></head><body><table><!--StartFragment--><col width=64 span=2 style='width:48pt'>${body}<!--EndFragment--></table></body></html>`;
+  const calc = (body: string) => `<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title></title><meta name="generator" content="LibreOffice 24.2 (Linux)"/></head><body><table><colgroup span="2" width="85"></colgroup>${body}</table></body></html>`;
+  const TABLE = '|= Name |= Count |\n| Ada |{>} 3 |\n';
+
+  it.each([
+    ['Google Sheets', sheets(rows())],
+    ['Google Sheets with a bold first row', sheets(rows('<td style="font-weight:bold">Name</td><td style="font-weight:bold">Count</td>'))],
+    ['Excel', excel(rows())],
+    ['LibreOffice Calc', calc(rows())],
+  ])('has its first row as the header: %s', (_, html) => {
+    expect(paste(html)).toBe(TABLE);
+    expect(losses).toEqual([]);
+  });
+
+  it.each([
+    ['one row', sheets('<tr><td>Ada</td><td>3</td></tr>'), '| Ada | 3 |\n'],
+    ['an empty first row', sheets('<tr><td></td><td></td></tr><tr><td>Ada</td><td>3</td></tr>'), '| | |\n| Ada | 3 |\n'],
+    ['a table of a page', `<table>${rows()}</table>`, '| Name | Count |\n| Ada |{>} 3 |\n'],
+    ['a table of LibreOffice Writer', `<title></title><meta name="generator" content="LibreOffice 24.2"><table><tr><td><p>a</p></td></tr><tr><td><p>b</p></td></tr></table>`, '| a |\n| b |\n'],
+  ])('has no header row: %s', (_, html, expected) => {
+    expect(paste(html)).toBe(expected);
+  });
+
+  it('fills the cells of a table and leaves them as they are', () => {
+    expect(paste(sheets(rows('<td>1</td><td>2</td>')), '|= a |= b |\n| c | d |\n| e | f |\n', 'c')).toBe('|= a |= b |\n| 1 | 2 |\n| Ada |{>} 3 |\n');
+  });
+});
+
+describe('undo after a paste', () => {
+  it.each([
+    ['code', `<span style="${COMPUTED} font-family: monospace; display: inline !important;">x</span>`],
+    ['a footnote', '<p>A<a href="https://x.test/#fn1" role="doc-noteref">1</a>.</p><section role="doc-endnotes"><ol><li id="fn1"><p>Note.</p></li></ol></section>'],
+    ['a table with widths', '<p>x</p><table><colgroup><col width="40%"><col width="60%"></colgroup><tr><td>1</td><td>2</td></tr></table>'],
+    ['lines of code', '<pre>a<br>b</pre>'],
+  ])('brings back the document with the text typed right before it: %s', (_, html) => {
+    const source = '= T {#i}\n\nText  /here/\n\n- a\n';
+    paste('', source);
+    editor.commands.setTextSelection(editor.state.doc.content.size - 3);
+    editor.view.dispatch(editor.state.tr.insertText('typed'));
+    const [document, saved] = [editor.getJSON(), editorToCarve(editor)];
+    editor.view.pasteHTML(html, new Event('paste') as ClipboardEvent);
+    expect(editorToCarve(editor)).not.toBe(saved);
+    editor.commands.undo();
+    expect(editor.getJSON()).toEqual(document);
+    expect(editorToCarve(editor)).toBe(saved);
   });
 });
