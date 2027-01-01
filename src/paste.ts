@@ -321,11 +321,12 @@ function readTables(root: HTMLElement, suite: boolean): void {
  */
 function readWidths(table: HTMLElement, suite: boolean): void {
   const groups = all(table, 'colgroup').filter(group => group.closest('table') === table);
-  // The importer reads each column by itself. HTML limits a span to 1000.
+  // The importer reads each column by itself. It writes at most 1000.
+  let room = 1000;
   for (const column of groups.length ? all(groups[0], 'col[span]') : []) {
-    const span = Math.min(Number.parseInt(column.getAttribute('span') ?? '', 10) || 1, 1000);
+    const span = Number.parseInt(column.getAttribute('span') ?? '', 10) || 1;
     column.removeAttribute('span');
-    for (let more = 1; more < span; more++) column.after(column.cloneNode());
+    for (let more = 1; more < span && room > 0; more++, room--) column.after(column.cloneNode());
   }
   const columns = groups.length ? all(groups[0], 'col') : [];
   const widths = columns.map(column => styleOf(column, 'width') || (column.getAttribute('width') ?? '').trim());
