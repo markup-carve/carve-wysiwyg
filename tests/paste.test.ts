@@ -558,6 +558,16 @@ describe('a copy from a browser', () => {
     expect(editorToCarve(editor)).toBe('x[^1]\n\n[^1]: Own.\n\n| A[^1-2]. | y |\n\n[^1-2]: Note.\n');
   });
 
+  it('keeps only the notes whose reference stays when some of the cells do not fit', () => {
+    const ref = (id: string) => `<a href="#fn${id}" role="doc-noteref">${id}</a>`;
+    const notes = `<section role="doc-endnotes"><ol><li id="fn1"><p>One${ref('3')}.</p></li><li id="fn2"><p>Two${ref('4')}.</p></li><li id="fn3"><p>Three${ref('1')}.</p></li><li id="fn4"><p>Four.</p></li></ol></section>`;
+    paste('', TABLE);
+    select('B');
+    editor.view.pasteHTML(`<table><tr><td>A${ref('1')}</td><td>C${ref('2')}</td></tr></table>${notes}`, new Event('paste') as ClipboardEvent);
+    expect(editorToCarve(editor)).toBe('| A[^1] | c |\n| d | e |\n\n[^1]: One[^3].\n\n[^3]: Three[^1].\n');
+    expect(losses).toEqual(['some of the footnotes are left out']);
+  });
+
   it('does not bring back a note that is deleted after a paste into a cell', () => {
     expect(paste(note(`${PAGE}#fn1`), TABLE, 'B')).toBe('| BA[^1]. | c |\n| d | e |\n\n[^1]: Note.\n');
     const { doc, tr } = editor.state;

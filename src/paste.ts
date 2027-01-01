@@ -628,21 +628,33 @@ function inTable($pos: ResolvedPos): boolean {
 /** The label of a footnote, or the one that a reference leads to. */
 const labelOf = ({ type, attrs }: ProseMirrorNode): unknown => (type.name === 'carveFootnoteRef' ? attrs.key : type.name === 'carveFootnote' ? attrs.carve?.key : null);
 
-/** Whether `doc` has one of the `notes`, or a reference to one, as `type` says. */
-function hasLabel(doc: ProseMirrorNode, type: 'carveFootnote' | 'carveFootnoteRef', notes: ProseMirrorNode[]): boolean {
-  const labels = notes.map(labelOf);
-  let found = false;
-  doc.descendants(node => {
-    found ||= node.type.name === type && labels.includes(labelOf(node));
-    return !found;
-  });
-  return found;
+/** The labels in `node` of the footnotes, or of the references to them, as `type` says. */
+function labelsIn(node: ProseMirrorNode, type: 'carveFootnote' | 'carveFootnoteRef'): Set<unknown> {
+  const labels = new Set<unknown>();
+  node.descendants(inner => { if (inner.type.name === type) labels.add(labelOf(inner)); });
+  return labels;
 }
 
-/** Forgets the footnotes of a paste. Those that did not get into the document are reported. */
-function settleNotes(state: PasteState, kept: boolean, onPaste: PasteOptions['onPaste']): void {
-  if (state.notes.length && !kept) onPaste([...state.losses, 'the footnotes are left out']);
+/** Those of the `notes` that a reference in `doc` leads to, also from within another of them. */
+function notesFor(doc: ProseMirrorNode, notes: ProseMirrorNode[]): ProseMirrorNode[] {
+  const labels = labelsIn(doc, 'carveFootnoteRef');
+  const byLabel = new Map(notes.map(note => [labelOf(note), note]));
+  // The loop also visits the labels that it adds.
+  for (const label of labels) {
+    const note = byLabel.get(label);
+    if (note) labelsIn(note, 'carveFootnoteRef').forEach(inner => labels.add(inner));
+  }
+  return notes.filter(note => labels.has(labelOf(note)));
+}
+
+/** Forgets the footnotes of a paste. Those that did not get into `doc`, the changed document, are reported. */
+function settleNotes(state: PasteState, doc: ProseMirrorNode | null, onPaste: PasteOptions['onPaste']): void {
+  const { notes, losses } = state;
   state.notes = [];
+  if (!notes.length) return;
+  const labels = doc ? labelsIn(doc, 'carveFootnote') : new Set<unknown>();
+  const lost = notes.filter(note => !labels.has(labelOf(note)));
+  if (lost.length) onPaste([...losses, `${lost.length < notes.length ? 'some of ' : ''}the footnotes are left out`]);
 }
 
 /** The labels of the footnotes in `doc`, without those that the paste replaces. */
@@ -669,7 +681,7 @@ const PasteParser = Extension.create<PasteOptions>({
     const pasted = state.pending && transaction.docChanged;
     if (pasted) state.pending = false;
     next(pasted || transaction.getMeta('paste') ? closeHistory(transaction) : transaction);
-    if (pasted) settleNotes(state, this.editor.state.doc !== doc && hasLabel(this.editor.state.doc, 'carveFootnote', state.notes), this.options.onPaste);
+    if (pasted) settleNotes(state, this.editor.state.doc === doc ? null : this.editor.state.doc, this.options.onPaste);
   },
   addProseMirrorPlugins() {
     const { editor } = this;
@@ -690,7 +702,7 @@ const PasteParser = Extension.create<PasteOptions>({
         // A paste that changes nothing may end without a transaction, and the kit handles some before this file does.
         queueMicrotask(() => {
           state.parsed = state.rejected = state.pending = false;
-          settleNotes(state, false, onPaste);
+          settleNotes(state, null, onPaste);
         });
         // Plain text and a copy from a ProseMirror editor keep their whitespace; both are read as they are.
         if (options?.preserveWhitespace) {
@@ -745,8 +757,9 @@ const PasteParser = Extension.create<PasteOptions>({
     return [new Plugin({
       appendTransaction(transactions, _, { doc, tr }) {
         if (!state.notes.length || !transactions.some(done => done.docChanged)) return null;
-        if (!hasLabel(doc, 'carveFootnoteRef', state.notes) || hasLabel(doc, 'carveFootnote', state.notes)) return null;
-        return tr.insert(tr.doc.content.size, state.notes);
+        const present = labelsIn(doc, 'carveFootnote');
+        const missing = notesFor(doc, state.notes).filter(note => !present.has(labelOf(note)));
+        return missing.length ? tr.insert(doc.content.size, missing) : null;
       },
       props: {
         clipboardParser: parser as unknown as SchemaParser,
